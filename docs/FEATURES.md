@@ -24,3 +24,5 @@ Development candidate: standalone status, doctor, bounded host snapshot and capa
 | RepairEngine | repair | Approved remediation plans and verification |
 
 Nine signature features: InfraSense evidence correlation; SelfHeal bounded preauthorized recovery; DriftSense drift detection; TimeTrace change and failure chronology; Preflight dependency/risk/recovery checks; RestorePoint supported checkpoints; ProofOps digest-bound receipts; ResourceIQ resource forecasting; CrossEngine authorized UCLI and Headless coordination. All planned.
+
+Development candidate: Pulse health evidence with PSI, load and swap; NetScope cumulative anonymized interface counters. No monitoring daemon, active network probing or repair. See PULSE-NETSCOPE.md.

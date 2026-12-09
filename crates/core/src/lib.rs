@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read};
+pub mod diagnostics;
 
 pub const SCHEMA: u32 = 1;
 pub const MAX_INPUT: u64 = 65_536;
@@ -114,6 +115,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.health.check",
+        command: "health check",
+    },
+    Capability {
+        id: "server.network.inspect",
+        command: "network inspect",
+    },
     Capability {
         id: "server.status",
         command: "status",
