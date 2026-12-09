@@ -42,3 +42,5 @@ See [native interval sampling](docs/NATIVE-SAMPLING.md) for CPU, block I/O and m
 See [native filesystem capacity](docs/NATIVE-FILESYSTEM.md) for the selected df alternative and retained adapter.
 
 See [native process inventory](docs/NATIVE-PROCESSES.md) for selected ps-style aggregate diagnostics.
+
+See [private state hardening](docs/PRIVATE-STATE.md) for descriptor-anchored persistence and trust boundaries.

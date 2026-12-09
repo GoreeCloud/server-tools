@@ -3,9 +3,7 @@
 mod linux {
     use crate::{bounded_read, readiness::sha256, snapshot, tasks::PrivateDir};
     use std::{
-        fs::{self, File, OpenOptions},
         io::Write,
-        os::unix::fs::OpenOptionsExt,
         path::Path,
         time::{SystemTime, UNIX_EPOCH},
     };
@@ -20,24 +18,14 @@ mod linux {
         Ok(n)
     }
     fn read(q: &PrivateDir, name: &str) -> R<String> {
-        let p = q.path.join(name);
-        q.check_file(&p)?;
-        bounded_read(File::open(p).map_err(|_| "fleet_unavailable")?)
-            .map_err(|_| "invalid_fleet_data")
+        bounded_read(q.open_file(name)?).map_err(|_| "invalid_fleet_data")
     }
     fn present(q: &PrivateDir, name: &str) -> R<bool> {
-        match fs::symlink_metadata(q.path.join(name)) {
-            Ok(_) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(_) => Err("fleet_unavailable"),
-        }
+        q.present(name)
     }
     fn create(q: &PrivateDir, name: &str, s: &str) -> R<()> {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(q.path.join(name))
+        let mut f = q
+            .create(name)
             .map_err(|_| "fleet_target_exists_or_unavailable")?;
         f.write_all(s.as_bytes())
             .and_then(|_| f.sync_all())
@@ -146,11 +134,7 @@ mod linux {
         };
         let q = PrivateDir::lock(Path::new(path))?;
         if action == "init" {
-            if fs::read_dir(&q.path)
-                .map_err(|_| "fleet_unavailable")?
-                .next()
-                .is_some()
-            {
+            if !q.empty()? {
                 return Err("fleet_directory_not_empty");
             }
             create(&q, "fleet.v1", MAGIC)?;

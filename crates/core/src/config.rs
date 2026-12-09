@@ -2,12 +2,7 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::{admin, bounded_read, readiness::sha256, tasks::PrivateDir};
-    use std::{
-        fs::{self, File, OpenOptions},
-        io::Write,
-        os::unix::fs::OpenOptionsExt,
-        path::Path,
-    };
+    use std::{io::Write, path::Path};
     type R<T> = Result<T, &'static str>;
     const HEADER: &str = "gc-server-storage-policy-v1\n";
     const CHECKPOINT: &str = "gc-server-policy-checkpoint-v1\n";
@@ -101,17 +96,11 @@ mod linux {
         Ok(p)
     }
     fn read(q: &PrivateDir, name: &str) -> R<String> {
-        let path = q.path.join(name);
-        q.check_file(&path)?;
-        bounded_read(File::open(path).map_err(|_| "policy_unavailable")?)
-            .map_err(|_| "invalid_policy_data")
+        bounded_read(q.open_file(name)?).map_err(|_| "invalid_policy_data")
     }
     fn create(q: &PrivateDir, name: &str, data: &str) -> R<()> {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(q.path.join(name))
+        let mut f = q
+            .create(name)
             .map_err(|_| "policy_target_exists_or_unavailable")?;
         f.write_all(data.as_bytes())
             .and_then(|_| f.sync_all())
@@ -130,17 +119,14 @@ mod linux {
         let q = PrivateDir::lock(Path::new(path))?;
         let baseline = checked_baseline(&q)?;
         let current = checked_current(&q)?;
-        let copy = q.path.join("restored.policy");
-        let state = match fs::symlink_metadata(&copy) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "not_created",
-            Ok(_) => {
-                let restored = Policy::parse(&read(&q, "restored.policy")?)?;
-                if restored != baseline {
-                    return Err("restored_copy_mismatch");
-                }
-                "verified"
+        let state = if q.present("restored.policy")? {
+            let restored = Policy::parse(&read(&q, "restored.policy")?)?;
+            if restored != baseline {
+                return Err("restored_copy_mismatch");
             }
-            Err(_) => return Err("restored_copy_unavailable"),
+            "verified"
+        } else {
+            "not_created"
         };
         Ok(format!(
             r#"{{"schema":1,"scope":"local_storage_policy_only","checkpoint_verified":true,"recovery_copy_state":"{state}","policy_drift_observed":{},"baseline_sha256":"{}","current_sha256":"{}","backup_integration_verified":false,"host_recovery_verified":false,"authenticated":false,"execution_authorized":false}}"#,
@@ -172,11 +158,7 @@ mod linux {
         let q = PrivateDir::lock(Path::new(path))?;
         match action {
             "init" => {
-                if fs::read_dir(&q.path)
-                    .map_err(|_| "policy_unavailable")?
-                    .next()
-                    .is_some()
-                {
+                if !q.empty()? {
                     return Err("policy_directory_not_empty");
                 }
                 let p = Policy::new(85, 95)?;
@@ -237,7 +219,7 @@ mod linux {
                     return Err("policy_expected_digest_mismatch");
                 }
                 create(&q, "policy.next", &p.text())?;
-                fs::rename(q.path.join("policy.next"), q.path.join("policy.v1"))
+                q.replace("policy.next", "policy.v1")
                     .map_err(|_| "policy_replace_failed")?;
                 q.dir.sync_all().map_err(|_| "policy_commit_uncertain")?;
                 if checked_current(&q)? != p {
@@ -250,18 +232,11 @@ mod linux {
             }
             "recover" => {
                 checked_current(&q)?;
-                let stage = q.path.join("policy.next");
-                let removed = match fs::symlink_metadata(&stage) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-                    Ok(_) => {
-                        q.check_file(&stage)?;
-                        fs::remove_file(stage)
-                            .and_then(|_| q.dir.sync_all())
-                            .map_err(|_| "policy_recovery_failed")?;
-                        true
-                    }
-                    Err(_) => return Err("policy_stage_unavailable"),
-                };
+                let removed = q.present("policy.next")?;
+                if removed {
+                    q.remove("policy.next")?;
+                    q.dir.sync_all().map_err(|_| "policy_recovery_failed")?;
+                }
                 Ok(format!(
                     r#"{{"schema":1,"discarded_uncommitted_stage":{removed}}}"#
                 ))

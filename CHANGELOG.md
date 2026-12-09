@@ -74,3 +74,7 @@ Add fixed-root statvfs preview with pinned rustix and checked arithmetic.
 ## Native process inventory development candidate
 
 Add bounded descriptor-relative process state aggregation.
+
+## Descriptor-anchored private state
+
+Harden five local state consumers; native directory locking and checked inode access.

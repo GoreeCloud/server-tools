@@ -32,3 +32,4 @@ jobs:
       - run: python3 tests/sampling.py target/debug/gc-server
       - run: python3 tests/filesystem.py target/debug/gc-server
       - run: python3 tests/process_inventory.py target/debug/gc-server
+      - run: python3 tests/private_state.py target/debug/gc-server
