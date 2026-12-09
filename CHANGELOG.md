@@ -42,3 +42,7 @@ Add scoped storage policy management, verified checkpoint and recovery copy.
 ## RecoveryCore and SelfHeal development candidate
 
 Add local recovery verification and evidence-backed advisory plans.
+
+## EndpointWatch and CrossEngine development candidate
+
+Add bounded loopback connectivity and local interoperability discovery.

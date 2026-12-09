@@ -42,3 +42,5 @@ Development candidate: DriftSense resource-shape comparison and ResourceIQ condi
 Development candidate: ConfigGuard explicit storage policy compare-and-set, baseline drift and RestorePoint verified non-overwriting copy; no host rollback.
 
 Development candidate: RecoveryCore policy recovery verification and RepairEngine/SelfHeal digest-bound advisory plans; execution unsupported.
+
+Development candidate: EndpointWatch single loopback TCP connectivity and CrossEngine local contract; no external integration or authorization.

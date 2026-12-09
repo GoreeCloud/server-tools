@@ -2,7 +2,9 @@
 use std::io::{self, Read};
 pub mod admin;
 pub mod config;
+pub mod cross;
 pub mod diagnostics;
+pub mod endpoint;
 pub mod evidence;
 pub mod history;
 pub mod readiness;
@@ -122,6 +124,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.endpoint.check",
+        command: "endpoint check",
+    },
+    Capability {
+        id: "server.integration.contract",
+        command: "integration contract",
+    },
     Capability {
         id: "server.recovery.verify",
         command: "recovery verify",
@@ -269,7 +279,7 @@ pub const CAPABILITIES: &[Capability] = &[
 ];
 
 pub fn capability_json() -> String {
-    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && c.id!="server.task.list" {"local_queue_write"} else if matches!(c.id,"server.history.init"|"server.history.capture"|"server.history.recover") {"local_history_write"} else if matches!(c.id,"server.config.init"|"server.config.checkpoint"|"server.config.set"|"server.config.recover"|"server.config.restore-copy") {"local_policy_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
+    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && c.id!="server.task.list" {"local_queue_write"} else if matches!(c.id,"server.history.init"|"server.history.capture"|"server.history.recover") {"local_history_write"} else if matches!(c.id,"server.config.init"|"server.config.checkpoint"|"server.config.set"|"server.config.recover"|"server.config.restore-copy") {"local_policy_write"} else if c.id=="server.endpoint.check" {"local_connectivity_probe"} else {"read_only"})).collect::<Vec<_>>().join(",");
     format!(r#"{{"schema":{},"capabilities":[{}]}}"#, SCHEMA, values)
 }
 
