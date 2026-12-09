@@ -50,3 +50,5 @@ See [local agent preview](docs/LOCAL-AGENT.md) for gc-serverd bounded foreground
 See [native network rate](docs/NETWORK-RATE.md) for scoped transfer-rate diagnostics.
 
 See [TaskEngine scheduler](docs/TASK-SCHEDULER.md) for explicit durable recurring-rule ticks.
+
+See [dual scheduling and retention preparation](docs/TASK-SCHEDULER-V2.md) for two-rule queues and non-overwriting checkpoints.

@@ -238,25 +238,67 @@ mod linux {
             Ok("enqueue")
         }
     }
-    fn decode_state(s: &str) -> R<(Vec<Job>, Option<Schedule>)> {
+    const DUAL_HEADER: &str = "gc-server-task-queue-v3\n";
+    fn decode_state(s: &str) -> R<(Vec<Job>, Vec<Schedule>)> {
+        if let Some(rest) = s.strip_prefix(DUAL_HEADER) {
+            let (a, rest) = rest.split_once('\n').ok_or("invalid_schedule_record")?;
+            let (b, body) = rest.split_once('\n').ok_or("invalid_schedule_record")?;
+            let a = Schedule::parse(a)?;
+            let b = Schedule::parse(b)?;
+            if a.kind != Kind::Snapshot || b.kind != Kind::Diagnose {
+                return Err("invalid_schedule_order");
+            }
+            return Ok((decode(&format!("{HEADER}{body}"))?, vec![a, b]));
+        }
         if let Some(rest) = s.strip_prefix(SCHEDULE_HEADER) {
             let (line, body) = rest.split_once('\n').ok_or("invalid_schedule_record")?;
-            let rule = Schedule::parse(line)?;
-            let jobs = decode(&format!("{HEADER}{body}"))?;
-            return Ok((jobs, Some(rule)));
+            return Ok((
+                decode(&format!("{HEADER}{body}"))?,
+                vec![Schedule::parse(line)?],
+            ));
         }
-        Ok((decode(s)?, None))
+        Ok((decode(s)?, vec![]))
     }
-    fn encode_state(jobs: &[Job], rule: Option<Schedule>) -> String {
+    fn encode_state(jobs: &[Job], rules: &[Schedule]) -> String {
         let data = encode(jobs);
-        match rule {
-            Some(r) => format!(
-                "{SCHEDULE_HEADER}{}{}",
-                r.record(),
-                data.strip_prefix(HEADER).expect("known header")
-            ),
-            None => data,
+        let body = data.strip_prefix(HEADER).expect("known header");
+        match rules {
+            [] => data,
+            [r] => format!("{SCHEDULE_HEADER}{}{body}", r.record()),
+            [a, b] => format!("{DUAL_HEADER}{}{}{body}", a.record(), b.record()),
+            _ => unreachable!("bounded internal rule set"),
         }
+    }
+    fn next_rule(rules: &[Schedule], now: u64, jobs: &[Job]) -> R<(Option<usize>, &'static str)> {
+        if rules.is_empty() {
+            return Ok((None, "not_configured"));
+        }
+        if rules.iter().any(|r| now < r.last) {
+            return Err("schedule_clock_regressed");
+        }
+        let mut chosen = None;
+        let mut pending = false;
+        for (i, r) in rules.iter().enumerate() {
+            match r.decision(now, jobs)? {
+                "enqueue" => {
+                    if chosen.is_none_or(|j: usize| r.next < rules[j].next) {
+                        chosen = Some(i);
+                    }
+                }
+                "pending_job" => pending = true,
+                _ => {}
+            }
+        }
+        Ok((
+            chosen,
+            if chosen.is_some() {
+                "enqueue"
+            } else if pending {
+                "pending_job"
+            } else {
+                "not_due"
+            },
+        ))
     }
     fn clock() -> R<u64> {
         std::time::SystemTime::now()
@@ -264,10 +306,21 @@ mod linux {
             .map(|t| t.as_secs())
             .map_err(|_| "schedule_clock_unavailable")
     }
-    fn schedule_report(rule: Option<Schedule>, decision: &str, job: Option<&Job>) -> String {
+    fn schedule_report(rules: &[Schedule], decision: &str, job: Option<&Job>) -> String {
+        let single = if rules.len() == 1 {
+            Some(rules[0])
+        } else {
+            None
+        };
         format!(
-            r#"{{"schema":1,"schedule":{},"decision":"{decision}","job":{},"automatic_execution":false,"missed_intervals_coalesced":true,"host_mutation":false}}"#,
-            rule.map(Schedule::json).unwrap_or_else(|| "null".into()),
+            r#"{{"schema":1,"schedule":{},"schedules":[{}],"decision":"{decision}","job":{},"automatic_execution":false,"missed_intervals_coalesced":true,"host_mutation":false}}"#,
+            single.map(Schedule::json).unwrap_or_else(|| "null".into()),
+            rules
+                .iter()
+                .copied()
+                .map(Schedule::json)
+                .collect::<Vec<_>>()
+                .join(","),
             job.map(Job::json).unwrap_or_else(|| "null".into())
         )
     }
@@ -400,10 +453,11 @@ mod linux {
             unlinkat(&self.dir, Self::name(name)?, AtFlags::empty())
                 .map_err(|_| "queue_remove_failed")
         }
+        #[cfg(test)]
         fn load(&self) -> R<Vec<Job>> {
             Ok(self.load_state()?.0)
         }
-        fn load_state(&self) -> R<(Vec<Job>, Option<Schedule>)> {
+        fn load_state(&self) -> R<(Vec<Job>, Vec<Schedule>)> {
             decode_state(
                 &bounded_read(self.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?,
             )
@@ -420,9 +474,9 @@ mod linux {
         }
         fn save(&self, jobs: &[Job]) -> R<()> {
             let rule = self.load_state()?.1;
-            self.save_state(jobs, rule)
+            self.save_state(jobs, &rule)
         }
-        fn save_state(&self, jobs: &[Job], rule: Option<Schedule>) -> R<()> {
+        fn save_state(&self, jobs: &[Job], rule: &[Schedule]) -> R<()> {
             self.open_file("queue.v1")?;
             let mut f = self
                 .create("queue.next")
@@ -463,9 +517,12 @@ mod linux {
         match (action, extra) {
             (
                 "init" | "list" | "run-next" | "recover" | "schedule-status" | "schedule-tick"
-                | "schedule-stop",
+                | "schedule-stop" | "capacity" | "checkpoint",
                 [],
             ) => {}
+            ("schedule-stop", [kind]) => {
+                Kind::parse(kind)?;
+            }
             ("schedule-set", [kind, interval]) => {
                 Kind::parse(kind)?;
                 schedule_interval(interval)?;
@@ -483,48 +540,99 @@ mod linux {
             q.init()?;
             return Ok(r#"{"schema":1,"initialized":true}"#.into());
         }
-        let mut jobs = q.load()?;
+        let (mut jobs, mut rules) = q.load_state()?;
+        if action == "capacity" || action == "checkpoint" {
+            let raw = bounded_read(q.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?;
+            let (records, active) = decode_state(&raw)?;
+            let pending = records
+                .iter()
+                .filter(|j| matches!(j.state, State::Queued | State::Running))
+                .count();
+            let stage = q.present("queue.next")?;
+            let exists = q.present("queue.checkpoint.v1")?;
+            if action == "checkpoint" {
+                if stage {
+                    return Err("queue_stage_exists_or_unavailable");
+                }
+                if exists {
+                    return Err("queue_checkpoint_exists");
+                }
+                let mut f = q.create("queue.checkpoint.v1")?;
+                f.write_all(raw.as_bytes())
+                    .and_then(|_| f.sync_all())
+                    .and_then(|_| q.dir.sync_all())
+                    .map_err(|_| "queue_checkpoint_uncertain")?;
+            }
+            let checkpoint = if exists || action == "checkpoint" {
+                let copy = bounded_read(q.open_file("queue.checkpoint.v1")?)
+                    .map_err(|_| "invalid_queue_checkpoint")?;
+                decode_state(&copy)?;
+                if copy == raw {
+                    "matches_current"
+                } else {
+                    "differs_from_current"
+                }
+            } else {
+                "not_created"
+            };
+            if action == "checkpoint" && checkpoint != "matches_current" {
+                return Err("queue_checkpoint_readback_failed");
+            }
+            return Ok(format!(
+                r#"{{"schema":1,"capacity":{MAX},"jobs":{},"remaining_slots":{},"pending_jobs":{pending},"terminal_jobs":{},"active_schedules":{},"uncommitted_stage_present":{stage},"checkpoint_state":"{checkpoint}","pruning_supported":false,"backup_recovery_verified":false,"host_mutation":false}}"#,
+                records.len(),
+                MAX - records.len(),
+                records.len() - pending,
+                active.len()
+            ));
+        }
         if action.starts_with("schedule-") {
-            let rule = q.load_state()?.1;
             return match action {
-                "schedule-status" => Ok(schedule_report(rule, "observed", None)),
+                "schedule-status" => Ok(schedule_report(&rules, "observed", None)),
                 "schedule-set" => {
-                    if rule.is_some() {
+                    let kind = Kind::parse(extra[0])?;
+                    if rules.iter().any(|r| r.kind == kind) {
                         return Err("schedule_already_configured");
                     }
-                    let r = Schedule::new(
-                        Kind::parse(extra[0])?,
-                        schedule_interval(extra[1])?,
-                        clock()?,
-                    )?;
-                    q.save_state(&jobs, Some(r))?;
-                    Ok(schedule_report(Some(r), "configured", None))
+                    let now = clock()?;
+                    if rules.iter().any(|r| now < r.last) {
+                        return Err("schedule_clock_regressed");
+                    }
+                    rules.push(Schedule::new(kind, schedule_interval(extra[1])?, now)?);
+                    rules.sort_by_key(|r| r.kind != Kind::Snapshot);
+                    q.save_state(&jobs, &rules)?;
+                    Ok(schedule_report(&rules, "configured", None))
                 }
                 "schedule-stop" => {
-                    if rule.is_some() {
-                        q.save_state(&jobs, None)?;
+                    let before = rules.len();
+                    if let [kind] = extra {
+                        let kind = Kind::parse(kind)?;
+                        rules.retain(|r| r.kind != kind);
+                    } else {
+                        rules.clear();
                     }
-                    Ok(schedule_report(None, "stopped", None))
+                    if rules.len() != before {
+                        q.save_state(&jobs, &rules)?;
+                    }
+                    Ok(schedule_report(&rules, "stopped", None))
                 }
                 "schedule-tick" => {
-                    let Some(r) = rule else {
-                        return Ok(schedule_report(None, "not_configured", None));
+                    let now = if rules.is_empty() { 0 } else { clock()? };
+                    let (choice, decision) = next_rule(&rules, now, &jobs)?;
+                    let Some(i) = choice else {
+                        return Ok(schedule_report(&rules, decision, None));
                     };
-                    let now = clock()?;
-                    let decision = r.decision(now, &jobs)?;
-                    if decision != "enqueue" {
-                        return Ok(schedule_report(Some(r), decision, None));
-                    }
-                    let next = Schedule::new(r.kind, r.interval, now)?;
+                    let r = rules[i];
+                    rules[i] = Schedule::new(r.kind, r.interval, now)?;
                     let j = Job {
                         id: jobs.len() as u64 + 1,
                         kind: r.kind,
                         state: State::Queued,
                         outcome: "none",
                     };
-                    let out = schedule_report(Some(next), "enqueued", Some(&j));
+                    let out = schedule_report(&rules, "enqueued", Some(&j));
                     jobs.push(j);
-                    q.save_state(&jobs, Some(next))?;
+                    q.save_state(&jobs, &rules)?;
                     Ok(out)
                 }
                 _ => Err("invalid_task_arguments"),
@@ -655,13 +763,13 @@ mod linux {
         #[test]
         fn schedule_format_and_legacy() {
             let r = Schedule::new(Kind::Snapshot, 60, 100).unwrap();
-            let data = encode_state(&[], Some(r));
+            let data = encode_state(&[], &[r]);
             assert_eq!(
                 data,
                 "gc-server-task-queue-v2\nschedule\tsnapshot\t60\t100\t160\n"
             );
-            assert_eq!(decode_state(&data).unwrap().1, Some(r));
-            assert!(decode_state(HEADER).unwrap().1.is_none());
+            assert_eq!(decode_state(&data).unwrap().1, vec![r]);
+            assert!(decode_state(HEADER).unwrap().1.is_empty());
             for s in [
                 "schedule\tsnapshot\t59\t100\t159",
                 "schedule\tsnapshot\t60\t0100\t160",
@@ -673,6 +781,35 @@ mod linux {
             }
             assert!(Schedule::new(Kind::Snapshot, 60, u64::MAX).is_err());
         }
+        #[test]
+        fn dual_rules_and_fair_selection() {
+            let a = Schedule::new(Kind::Snapshot, 60, 100).unwrap();
+            let b = Schedule::new(Kind::Diagnose, 60, 90).unwrap();
+            let rules = [a, b];
+            let data = encode_state(&[], &rules);
+            assert!(data.starts_with(DUAL_HEADER));
+            assert_eq!(decode_state(&data).unwrap().1, rules);
+            assert!(decode_state(&encode_state(&[], &[b, a])).is_err());
+            assert!(decode_state(&encode_state(&[], &[a, a])).is_err());
+            assert_eq!(next_rule(&rules, 160, &[]), Ok((Some(1), "enqueue")));
+            let pending = Job {
+                id: 1,
+                kind: Kind::Diagnose,
+                state: State::Queued,
+                outcome: "none",
+            };
+            assert_eq!(next_rule(&rules, 160, &[pending]), Ok((Some(0), "enqueue")));
+            assert_eq!(next_rule(&rules, 99, &[]), Err("schedule_clock_regressed"));
+            assert_eq!(
+                next_rule(
+                    &[a, Schedule::new(Kind::Diagnose, 60, 100).unwrap()],
+                    160,
+                    &[]
+                ),
+                Ok((Some(0), "enqueue"))
+            );
+        }
+
         #[test]
         fn schedule_decisions() {
             let r = Schedule::new(Kind::Snapshot, 60, 100).unwrap();

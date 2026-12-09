@@ -66,3 +66,5 @@ Development preview: gc-serverd bounded foreground local Unix IPC, same nonroot 
 Development preview: native non-loopback network interval sampling with per-row reset rejection.
 
 TaskEngine scheduler preview: one local recurring diagnostic rule, atomic rule/job commit, explicit tick, no automatic execution.
+
+TaskEngine: two independent schedules, oldest due selection, selective stop, capacity and non-overwriting exact local checkpoint.

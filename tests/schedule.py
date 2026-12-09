@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix="gc-schedule-test-") as d:
  assert call("schedule-set",p,"shell",60,code=2)["error"]=="invalid_task_kind"
  s=call("schedule-set",p,"snapshot",60)["schedule"]
  assert s["next_due_unix_seconds"]-s["last_committed_unix_seconds"]==60
- assert call("schedule-set",p,"diagnose",60,code=1)["error"]=="schedule_already_configured"
+ assert call("schedule-set",p,"snapshot",60,code=1)["error"]=="schedule_already_configured"
  assert call("schedule-tick",p)["decision"]=="not_due"
  assert call("list",p)["jobs"]==[]
  def due():
