@@ -38,3 +38,5 @@ Development candidate: TaskEngine explicit local queue, allowlisted jobs, queued
 Development candidate: TimeTrace bounded private history, per-record unsigned SHA-256, comparative resource deltas; no forecast or trusted provenance.
 
 Development candidate: DriftSense resource-shape comparison and ResourceIQ conditional root capacity scenarios; not verified configuration drift or predictive accuracy.
+
+Development candidate: ConfigGuard explicit storage policy compare-and-set, baseline drift and RestorePoint verified non-overwriting copy; no host rollback.

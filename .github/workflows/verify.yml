@@ -22,3 +22,4 @@ jobs:
       - run: python3 tests/smoke.py target/debug/gc-server
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
+      - run: python3 tests/config.py target/debug/gc-server
