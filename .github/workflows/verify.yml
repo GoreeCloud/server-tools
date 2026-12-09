@@ -1,0 +1,22 @@
+name: Server Tools verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Rust Linux verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.85.0 fmt --all -- --check
+      - run: cargo +1.85.0 clippy --workspace --all-targets --offline --locked -- -D warnings
+      - run: cargo +1.85.0 test --workspace --offline --locked
+      - run: cargo +1.85.0 build --workspace --offline --locked
+      - run: python3 tests/smoke.py target/debug/gc-server

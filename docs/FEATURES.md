@@ -1,6 +1,6 @@
 # Implemented features
 
-No runtime feature is implemented or verified. Documentation is not implementation evidence. Record exact commit, environment, tests, results and limitations for each future feature. No production agent, controller, release, DNS or live integrations.
+Development candidate: standalone status, doctor, bounded host snapshot and capability discovery. See FOUNDATION.md; protected-main integration and live integration qualification remain separate. Documentation is not implementation evidence. Record exact commit, environment, tests, results and limitations for each future feature. No production agent, controller, release, DNS or live integrations.
 
 # Planned features
 

@@ -1,0 +1,72 @@
+#![forbid(unsafe_code)]
+use std::io::{self, Write};
+use std::process::ExitCode;
+const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
+
+fn run(args: &[String]) -> (u8, String, bool) {
+    use gc_server_core::{capability_json, snapshot, SCHEMA};
+    let parts: Vec<&str> = args.iter().map(String::as_str).collect();
+    match parts.as_slice() {
+        [] | ["--help"] | ["-h"] => (0, HELP.into(), false),
+        ["--version"] | ["-V"] => (0, format!("gc-server {}",env!("CARGO_PKG_VERSION")),false),
+        ["status"] => (0, format!(r#"{{"schema":{},"version":"{}","mode":"standalone_preview","os":"{}","arch":"{}","agent":"not_implemented","mesh":"not_qualified"}}"#, SCHEMA,env!("CARGO_PKG_VERSION"),std::env::consts::OS,std::env::consts::ARCH),false),
+        ["capability","list"] => (0,capability_json(),false),
+        ["doctor"] => match snapshot() {
+            Ok(_) => (0,r#"{"schema":1,"snapshot_ready":true,"scope":"local_kernel_view","agent_ready":false}"#.into(),false),
+            Err(_) => (1,r#"{"schema":1,"snapshot_ready":false,"error":"snapshot_unavailable","agent_ready":false}"#.into(),false),
+        },
+        ["host","snapshot"] => match snapshot() {
+            Ok(s) => (0,s.json(),false),
+            Err(_) => (1,r#"{"schema":1,"error":"snapshot_unavailable"}"#.into(),false),
+        },
+        _ => (2,"Invalid or unsupported command. Run gc-server --help.".into(),true),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Result<Vec<_>, _> = std::env::args_os()
+        .skip(1)
+        .map(|s| s.into_string())
+        .collect();
+    let (code, message, err) = match args {
+        Ok(args) => run(&args),
+        Err(_) => (2, "Invalid command encoding.".into(), true),
+    };
+    let result = if err {
+        writeln!(io::stderr().lock(), "{message}")
+    } else {
+        writeln!(io::stdout().lock(), "{message}")
+    };
+    if result.is_err() {
+        return ExitCode::from(1);
+    }
+    ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn status_is_not_agent() {
+        let (code, msg, _) = run(&["status".into()]);
+        assert_eq!(code, 0);
+        assert!(msg.contains("not_implemented"));
+    }
+    #[test]
+    fn deny_unimplemented_mutation() {
+        let (code, msg, err) = run(&["service".into(), "restart".into(), "private-example".into()]);
+        assert_eq!(code, 2);
+        assert!(err);
+        assert!(!msg.contains("private-example"));
+    }
+    #[test]
+    fn deny_extra_argument() {
+        assert_eq!(run(&["status".into(), "--remote".into()]).0, 2);
+    }
+    #[test]
+    fn discovery() {
+        assert!(run(&["capability".into(), "list".into()])
+            .1
+            .contains("server.host.snapshot"));
+    }
+}
