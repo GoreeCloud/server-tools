@@ -6,3 +6,7 @@ I establish independent Server Tools scope, 16 modules, nine signature features,
 ## Development candidate — native CLI foundation
 
 Four local read-only commands and versioned JSON contracts; no remote execution or daemon.
+
+## Pulse and NetScope development candidate
+
+Add health check and network inspect, provisional threshold semantics and missing-telemetry coverage.

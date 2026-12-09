@@ -8,3 +8,5 @@ Native open-source Linux server operations platform planned for host and fleet m
 
 
 See [native foundation](docs/FOUNDATION.md) for commands, limitations and tests.
+
+See [Pulse and NetScope](docs/PULSE-NETSCOPE.md) for local health assessments and privacy-minimized network counters.
