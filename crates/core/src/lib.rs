@@ -10,6 +10,7 @@ pub mod endpoint;
 pub mod evidence;
 pub mod fleet;
 pub mod history;
+pub mod native;
 pub mod readiness;
 pub mod repair;
 pub mod security;
@@ -129,6 +130,22 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.resource.memory",
+        command: "resource memory",
+    },
+    Capability {
+        id: "server.process.summary",
+        command: "process summary",
+    },
+    Capability {
+        id: "server.network.sockets",
+        command: "network sockets",
+    },
+    Capability {
+        id: "server.tool.matrix",
+        command: "tool matrix",
+    },
     Capability {
         id: "server.data.inspect",
         command: "data inspect",

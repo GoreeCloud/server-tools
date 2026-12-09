@@ -34,3 +34,5 @@ See [SecureOps](docs/SECUREOPS.md) for selected local kernel-control assessment.
 See [ContainerOps and UpdateFlow](docs/CONTAINER-UPDATE.md) for current cgroup and offline package-state diagnostics.
 
 See [DataOps and Fleet](docs/DATA-FLEET.md) for offline database-copy header checks and local candidate inventory.
+
+See [native replacement program](docs/NATIVE-REPLACEMENTS.md) for scoped alternatives and migration gates.
