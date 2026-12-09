@@ -811,6 +811,64 @@ mod linux {
         )
     }
 
+    // Task-specific lock ordering: root first, then each fixed successor.
+    // Other private directory consumers deliberately retain their own semantics.
+    fn lock_task_chain(path: &Path) -> R<(Queue, Vec<Queue>)> {
+        if !path.is_absolute() || fs::canonicalize(path).ok().as_deref() != Some(path) {
+            return Err("private_absolute_queue_required");
+        }
+        let mut root = path;
+        let mut depth = 0;
+        while root.file_name().is_some_and(|n| n == SUCCESSOR) {
+            depth += 1;
+            if depth >= MAX_CHAIN {
+                return Err("lineage_depth_limit");
+            }
+            root = root.parent().ok_or("private_absolute_queue_required")?;
+        }
+        let mut q = Queue::lock(root)?;
+        if q.present("predecessor.v1")? {
+            return Err("detached_successor");
+        }
+        let mut ancestors = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let m = q.dir.metadata().map_err(|_| "queue_unavailable")?;
+        seen.insert((m.dev(), m.ino()));
+        for _ in 0..depth {
+            if q.present("queue.next")? {
+                return Err("lineage_uncommitted_stage");
+            }
+            let raw = read_named(&q, "queue.v1")?;
+            let (d, _) = verify_sealed(&q, &raw)?;
+            let child = open_successor(&q)?;
+            let m = child.dir.metadata().map_err(|_| "queue_unavailable")?;
+            if !seen.insert((m.dev(), m.ino())) {
+                return Err("lineage_directory_cycle");
+            }
+            verify_marker(&child, &d)?;
+            ancestors.push(q);
+            q = child;
+        }
+        Ok((q, ancestors))
+    }
+    fn guard_active(q: &Queue, raw: &str, action: &str) -> R<()> {
+        if q.present(SUCCESSOR)? {
+            return Err("active_queue_has_successor");
+        }
+        if q.present(ARCHIVE)? {
+            // A terminal archive may be a prefix of an interrupted seal.
+            // Preserve that exact committed payload until sealing is completed.
+            if read_named(q, ARCHIVE)? != raw {
+                return Err("queue_archive_mismatch");
+            }
+            terminal(raw)?;
+            if !matches!(action, "recover" | "list" | "capacity" | "schedule-status") {
+                return Err("queue_seal_pending");
+            }
+        }
+        Ok(())
+    }
+
     fn id(s: &str) -> R<u64> {
         let n = s.parse::<u64>().map_err(|_| "invalid_task_id")?;
         if n == 0 || n > MAX as u64 || n.to_string() != s {
@@ -850,10 +908,15 @@ mod linux {
             }
             _ => return Err("invalid_task_arguments"),
         }
-        let q = Queue::lock(Path::new(path))?;
+        // Explicit forward audit retains its historical ability to start at any generation.
         if action == "lineage" {
-            return lineage(q);
+            return lineage(Queue::lock(Path::new(path))?);
         }
+        let (q, ancestors) = lock_task_chain(Path::new(path))?;
+        if matches!(action, "successor" | "successor-recover") && ancestors.len() + 1 >= MAX_CHAIN {
+            return Err("lineage_depth_limit");
+        }
+        let _ancestor_locks = ancestors;
         if action == "init" && q.present("queue.v1")? {
             let raw = read_named(&q, "queue.v1")?;
             if raw.starts_with(SEALED_HEADER) {
@@ -877,6 +940,7 @@ mod linux {
         if raw.starts_with(SEALED_HEADER) {
             return Err("queue_sealed");
         }
+        guard_active(&q, &raw, action)?;
         let (mut jobs, mut rules) = decode_state(&raw)?;
         if action == "capacity" || action == "checkpoint" {
             let raw = bounded_read(q.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?;

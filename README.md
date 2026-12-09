@@ -56,3 +56,5 @@ See [dual scheduling and retention preparation](docs/TASK-SCHEDULER-V2.md) for t
 See [QueueGuard rollover](docs/QUEUE-ROLLOVER.md) for explicit non-destructive terminal queue sealing and successor creation.
 
 See [QueueGuard lineage](docs/QUEUE-LINEAGE.md) for bounded forward audits and safe empty successor recovery.
+
+See [QueueGuard operational lineage enforcement](docs/QUEUE-LINEAGE-GUARD.md) for ordinary task safeguards.

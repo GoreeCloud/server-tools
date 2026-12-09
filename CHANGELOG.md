@@ -102,3 +102,7 @@ Add terminal queue planning, verified archive, sealing and successor creation.
 ## QueueGuard lineage and recovery
 
 Add bounded explicit lineage verification and non-overwriting interrupted successor recovery.
+
+## Operational lineage enforcement
+
+Require verified predecessor chains for task operations and freeze interrupted seal writes.

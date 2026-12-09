@@ -39,3 +39,4 @@ jobs:
       - run: python3 tests/dual_schedule.py target/debug/gc-server
       - run: python3 tests/rollover.py target/debug/gc-server
       - run: python3 tests/lineage.py target/debug/gc-server
+      - run: python3 tests/lineage_guard.py target/debug/gc-server
