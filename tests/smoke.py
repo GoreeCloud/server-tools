@@ -24,7 +24,7 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 24
+        assert len(data["capabilities"]) == 26
         assert sum(c["risk"] == "local_history_write" for c in data["capabilities"]) == 3
         assert sum(c["risk"] == "local_queue_write" for c in data["capabilities"]) == 5
         assert all(c["mesh"] == "not_qualified" and c["risk"] in {"read_only","local_queue_write","local_history_write"} for c in data["capabilities"])

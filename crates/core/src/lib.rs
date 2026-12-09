@@ -121,6 +121,14 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.history.drift",
+        command: "history drift",
+    },
+    Capability {
+        id: "server.history.forecast",
+        command: "history forecast",
+    },
+    Capability {
         id: "server.history.init",
         command: "history init",
     },

@@ -30,3 +30,7 @@ Add cooperative single-writer durable local diagnostic queue with explicit recov
 ## TimeTrace development candidate
 
 Add explicit private history capture/list/verify/compare/recover and local integrity records.
+
+## DriftSense and ResourceIQ development candidate
+
+Add read-only historical shape assessment and guarded capacity estimates.

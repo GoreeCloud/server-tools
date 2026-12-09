@@ -189,6 +189,89 @@ mod linux {
             b.time <= a.time
         )
     }
+
+    // Observed resource-shape changes are not proof of configuration drift.
+    fn drift(a: &Record, b: &Record) -> String {
+        let memory = a.total != b.total;
+        let storage = a.storage_total != b.storage_total;
+        let cpu = a.cpus != b.cpus;
+        let continuity = b.uptime <= a.uptime
+            || b.time <= a.time
+            || b.uptime
+                .saturating_sub(a.uptime)
+                .abs_diff(b.time.saturating_sub(a.time))
+                > 5;
+        let state = if continuity {
+            "continuity_uncertain"
+        } else if memory || storage || cpu {
+            "resource_shape_changed"
+        } else {
+            "no_shape_change_observed"
+        };
+        format!(
+            r#"{{"schema":1,"policy":"driftsense-preview-v1","from_id":{},"to_id":{},"state":"{state}","memory_capacity_changed":{memory},"root_capacity_changed":{storage},"parallelism_changed":{cpu},"continuity_uncertain":{continuity},"same_host_verified":false,"configuration_drift_proven":false,"remediation_performed":false}}"#,
+            a.id, b.id
+        )
+    }
+
+    const FLOOR: u64 = 1_073_741_824;
+    const HORIZON: u128 = 30 * 86400;
+    fn forecast(records: &[&Record]) -> String {
+        let mut status = "insufficient_samples";
+        let mut seconds = None;
+        let mut span = 0;
+        let mut consumed = 0;
+        let mut rate = None;
+        if let (Some(first), Some(last)) = (records.first(), records.last()) {
+            if last.storage_available <= FLOOR {
+                status = "reserve_floor_reached";
+            } else if records.len() >= 3 {
+                span = last.time.saturating_sub(first.time);
+                let stable = records.iter().all(|r| {
+                    r.storage_total == first.storage_total
+                        && r.total == first.total
+                        && r.cpus == first.cpus
+                });
+                let continuity = records.windows(2).all(|w| {
+                    let a = w[0];
+                    let b = w[1];
+                    b.time > a.time
+                        && b.uptime > a.uptime
+                        && (b.time - a.time).abs_diff(b.uptime - a.uptime) <= 5
+                });
+                if !stable || !continuity {
+                    status = "inconsistent_series";
+                } else if span < 3600 || records.windows(2).any(|w| w[1].time - w[0].time < 60) {
+                    status = "insufficient_duration";
+                } else if records
+                    .windows(2)
+                    .any(|w| w[1].storage_available >= w[0].storage_available)
+                {
+                    status = "no_consistent_depletion";
+                } else {
+                    consumed = first.storage_available - last.storage_available;
+                    // Use exact endpoint slope; floor the estimated seconds conservatively.
+                    let estimate = u128::from(last.storage_available - FLOOR) * u128::from(span)
+                        / u128::from(consumed);
+                    rate = Some(u128::from(consumed) * 86400 / u128::from(span));
+                    if estimate > HORIZON {
+                        status = "beyond_horizon";
+                    } else {
+                        status = "conditional_estimate";
+                        seconds = Some(estimate);
+                    }
+                }
+            }
+        }
+        let num = |v: Option<u128>| v.map(|n| n.to_string()).unwrap_or_else(|| "null".into());
+        format!(
+            r#"{{"schema":1,"policy":"resourceiq-preview-v1","status":"{status}","samples":{},"span_seconds":{span},"observed_depletion_bytes":{consumed},"estimated_bytes_per_day":{},"reserve_floor_bytes":{FLOOR},"seconds_to_reserve_floor":{},"horizon_days":30,"same_host_verified":false,"clock_trusted":false,"conditional_model":true,"confidence_validated":false,"remediation_performed":false}}"#,
+            records.len(),
+            num(rate),
+            num(seconds)
+        )
+    }
+
     fn id(s: &str) -> R<usize> {
         let n = s.parse::<usize>().map_err(|_| "invalid_history_id")?;
         if n == 0 || n > MAX || n.to_string() != s {
@@ -202,8 +285,8 @@ mod linux {
             _ => return Err("invalid_history_arguments"),
         };
         match (action, extra) {
-            ("init" | "capture" | "list" | "verify" | "recover", []) => {}
-            ("compare", [a, b]) => {
+            ("init" | "capture" | "list" | "verify" | "recover" | "forecast", []) => {}
+            ("compare" | "drift", [a, b]) => {
                 if id(a)? >= id(b)? {
                     return Err("invalid_history_order");
                 }
@@ -251,11 +334,18 @@ mod linux {
                 r#"{{"schema":1,"verified_records":{},"integrity_matches":true,"authenticated":false,"deletion_or_rollback_detected":false}}"#,
                 entries.len()
             )),
-            "compare" => {
+            "compare" | "drift" => {
                 let a = entries.get(id(extra[0])? - 1).ok_or("history_not_found")?;
                 let b = entries.get(id(extra[1])? - 1).ok_or("history_not_found")?;
-                Ok(compare(&a.record, &b.record))
+                Ok(if action == "drift" {
+                    drift(&a.record, &b.record)
+                } else {
+                    compare(&a.record, &b.record)
+                })
             }
+            "forecast" => Ok(forecast(
+                &entries.iter().map(|e| &e.record).collect::<Vec<_>>(),
+            )),
             "recover" => {
                 let removed = match fs::symlink_metadata(&stage) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
@@ -368,6 +458,97 @@ mod linux {
         fn no_overflow() {
             assert_eq!(delta(u64::MAX, 0), -i128::from(u64::MAX));
         }
+        fn series() -> [Record; 3] {
+            let mut a = record();
+            a.storage_total = 10 * FLOOR;
+            a.storage_available = 4 * FLOOR;
+            let mut b = a.clone();
+            b.id = 2;
+            b.time += 1800;
+            b.uptime += 1800;
+            b.storage_available -= FLOOR;
+            let mut c = b.clone();
+            c.id = 3;
+            c.time += 1800;
+            c.uptime += 1800;
+            c.storage_available -= FLOOR;
+            [a, b, c]
+        }
+        fn estimate(r: &[Record]) -> String {
+            forecast(&r.iter().collect::<Vec<_>>())
+        }
+        #[test]
+        fn drift_changes() {
+            let a = record();
+            let mut b = a.clone();
+            b.id = 2;
+            b.time += 10;
+            b.uptime += 10;
+            b.cpus = 4;
+            let s = drift(&a, &b);
+            assert!(s.contains("\"state\":\"resource_shape_changed\""));
+            assert!(s.contains("\"configuration_drift_proven\":false"));
+        }
+        #[test]
+        fn drift_discontinuity() {
+            let a = record();
+            let mut b = a.clone();
+            b.time += 10;
+            b.uptime = 1;
+            assert!(drift(&a, &b).contains("continuity_uncertain"));
+        }
+        #[test]
+        fn trend_known() {
+            let s = estimate(&series());
+            assert!(s.contains("\"status\":\"conditional_estimate\""));
+            assert!(s.contains("\"seconds_to_reserve_floor\":1800"));
+        }
+        #[test]
+        fn trend_short() {
+            let mut r = series();
+            r[1].time -= 1700;
+            r[1].uptime -= 1700;
+            r[2].time -= 1700;
+            r[2].uptime -= 1700;
+            assert!(estimate(&r).contains("insufficient_duration"));
+        }
+        #[test]
+        fn trend_reboot() {
+            let mut r = series();
+            r[2].uptime = 0;
+            assert!(estimate(&r).contains("inconsistent_series"));
+        }
+        #[test]
+        fn trend_shape() {
+            let mut r = series();
+            r[2].storage_total += FLOOR;
+            assert!(estimate(&r).contains("inconsistent_series"));
+        }
+        #[test]
+        fn trend_recovery() {
+            let mut r = series();
+            r[2].storage_available = r[1].storage_available + 1;
+            assert!(estimate(&r).contains("no_consistent_depletion"));
+        }
+        #[test]
+        fn trend_missing() {
+            assert!(estimate(&[]).contains("insufficient_samples"));
+            assert!(estimate(&series()[..2]).contains("insufficient_samples"));
+        }
+        #[test]
+        fn trend_floor() {
+            let mut r = series();
+            r[2].storage_available = FLOOR;
+            assert!(estimate(&r).contains("reserve_floor_reached"));
+        }
+        #[test]
+        fn trend_horizon() {
+            let mut r = series();
+            r[1].storage_available = r[0].storage_available - 1;
+            r[2].storage_available = r[1].storage_available - 1;
+            assert!(estimate(&r).contains("beyond_horizon"));
+        }
+
         #[test]
         fn invalid_id() {
             for s in ["0", "33", "01", "../1"] {
