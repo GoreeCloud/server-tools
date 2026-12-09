@@ -24,7 +24,7 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 39
+        assert len(data["capabilities"]) == 41
         assert sum(c["risk"] == "local_connectivity_probe" for c in data["capabilities"]) == 1
         assert sum(c["risk"] == "local_policy_write" for c in data["capabilities"]) == 5
         assert sum(c["risk"] == "local_history_write" for c in data["capabilities"]) == 3

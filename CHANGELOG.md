@@ -50,3 +50,7 @@ Add bounded loopback connectivity and local interoperability discovery.
 ## SecureOps development candidate
 
 Add selected read-only kernel control assessment and IPv6 loopback fixture coverage.
+
+## ContainerOps and UpdateFlow development candidate
+
+Add scoped cgroup and package evidence; close fixed command adapter allowlist.

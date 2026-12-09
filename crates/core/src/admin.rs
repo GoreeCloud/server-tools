@@ -2,11 +2,61 @@
 use crate::bounded_read;
 use std::process::{Command, Stdio};
 
-pub(crate) fn fixed_command(program: &str, args: &[&str]) -> Option<String> {
+#[derive(Clone, Copy)]
+pub(crate) enum Adapter {
+    Storage,
+    Services,
+    Journal,
+    PackageStates,
+}
+impl Adapter {
+    fn invocation(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Self::Storage => (
+                "/usr/bin/df",
+                &[
+                    "--local",
+                    "-B1",
+                    "--output=size,used,avail,pcent",
+                    "--",
+                    "/",
+                ],
+            ),
+            Self::Services => (
+                "/usr/bin/systemctl",
+                &[
+                    "--system",
+                    "--no-pager",
+                    "--no-legend",
+                    "--plain",
+                    "--full",
+                    "--type=service",
+                    "--all",
+                    "list-units",
+                ],
+            ),
+            Self::Journal => (
+                "/usr/bin/journalctl",
+                &[
+                    "--system",
+                    "--no-pager",
+                    "--quiet",
+                    "--since=-1h",
+                    "--lines=100",
+                    "--output=export",
+                    "--output-fields=PRIORITY",
+                ],
+            ),
+            Self::PackageStates => ("/usr/bin/dpkg-query", &["-W", r"-f=${db:Status-Abbrev}\n"]),
+        }
+    }
+}
+pub(crate) fn fixed_command(adapter: Adapter) -> Option<String> {
+    let (program, args) = adapter.invocation();
     if !cfg!(target_os = "linux") {
         return None;
     }
-    // The only callers are private fixed argument lists below. No shell,
+    // Closed adapter enum prevents arbitrary commands and arguments. No shell,
     // inherited environment, input, or stderr is exposed.
     let mut child = Command::new("/usr/bin/timeout")
         .args(["--kill-after=1s", "3s", program])
@@ -93,16 +143,7 @@ impl Storage {
     }
 }
 pub fn storage() -> Option<Storage> {
-    storage_parse(&fixed_command(
-        "/usr/bin/df",
-        &[
-            "--local",
-            "-B1",
-            "--output=size,used,avail,pcent",
-            "--",
-            "/",
-        ],
-    )?)
+    storage_parse(&fixed_command(Adapter::Storage)?)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -177,19 +218,7 @@ impl Services {
     }
 }
 pub fn services() -> Option<Services> {
-    services_parse(&fixed_command(
-        "/usr/bin/systemctl",
-        &[
-            "--system",
-            "--no-pager",
-            "--no-legend",
-            "--plain",
-            "--full",
-            "--type=service",
-            "--all",
-            "list-units",
-        ],
-    )?)
+    services_parse(&fixed_command(Adapter::Services)?)
 }
 
 #[cfg(test)]

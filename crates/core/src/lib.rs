@@ -2,6 +2,7 @@
 use std::io::{self, Read};
 pub mod admin;
 pub mod config;
+pub mod containers;
 pub mod cross;
 pub mod diagnostics;
 pub mod endpoint;
@@ -11,6 +12,7 @@ pub mod readiness;
 pub mod repair;
 pub mod security;
 pub mod tasks;
+pub mod updates;
 
 pub const SCHEMA: u32 = 1;
 pub const MAX_INPUT: u64 = 65_536;
@@ -125,6 +127,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.container.inspect",
+        command: "container inspect",
+    },
+    Capability {
+        id: "server.update.inspect",
+        command: "update inspect",
+    },
     Capability {
         id: "server.security.audit",
         command: "security audit",
