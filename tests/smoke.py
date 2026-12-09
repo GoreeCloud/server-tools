@@ -24,11 +24,27 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 6
+        assert len(data["capabilities"]) == 8
         assert all(c["mesh"] == "not_qualified" and c["risk"] == "read_only" for c in data["capabilities"])
 assert run("--version").returncode == 0
 assert run("--help").returncode == 0
 bad = run("service", "restart", "synthetic-secret-marker")
 assert bad.returncode == 2 and not bad.stdout and "synthetic-secret-marker" not in bad.stderr
 assert run("status", "--remote").returncode == 2
-print("10 real CLI smoke scenarios passed")
+storage = run("storage", "inspect")
+assert storage.returncode == 0, storage.stderr
+s = json.loads(storage.stdout)
+assert s["scope"] == "root_filesystem"
+assert 0 <= s["use_percent"] <= 100
+assert s["used_bytes"] + s["available_bytes"] <= s["total_bytes"]
+assert s["remediation_performed"] is False
+services = run("service", "inspect")
+d = json.loads(services.stdout)
+if services.returncode == 0:
+    assert d["total"] == sum(d[k] for k in ["active","inactive","failed","transitioning","other"])
+    assert d["identity_included"] is False
+else:
+    assert services.returncode == 1 and d == {"schema":1,"error":"service_unavailable"}
+    assert not services.stderr
+    print("system manager unavailable: fail-closed path verified")
+print("12 CLI smoke scenarios passed")

@@ -10,3 +10,7 @@ Four local read-only commands and versioned JSON contracts; no remote execution 
 ## Pulse and NetScope development candidate
 
 Add health check and network inspect, provisional threshold semantics and missing-telemetry coverage.
+
+## StorageCore and ServiceFlow development candidate
+
+Add bounded fixed-command adapters, capacity assessment and privacy-minimized service state counts.
