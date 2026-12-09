@@ -113,6 +113,15 @@ pub(crate) struct Assessment {
     observed: usize,
 }
 impl Assessment {
+    pub(crate) fn states(&self) -> (&'static str, &'static str, &'static str, &'static str, bool) {
+        (
+            self.health,
+            self.storage,
+            self.services,
+            self.journal,
+            self.network,
+        )
+    }
     pub(crate) fn state(&self) -> &'static str {
         overall(
             self.health,

@@ -6,6 +6,7 @@ pub mod diagnostics;
 pub mod evidence;
 pub mod history;
 pub mod readiness;
+pub mod repair;
 pub mod tasks;
 
 pub const SCHEMA: u32 = 1;
@@ -121,6 +122,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.recovery.verify",
+        command: "recovery verify",
+    },
+    Capability {
+        id: "server.repair.plan",
+        command: "repair plan",
+    },
     Capability {
         id: "server.config.init",
         command: "config init",
