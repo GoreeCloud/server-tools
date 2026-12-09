@@ -90,3 +90,7 @@ Add bounded non-loopback interval counters and estimated transfer rates.
 ## TaskEngine scheduling preview
 
 Add explicit durable recurring rule and coalesced enqueue with existing private queue recovery.
+
+## Dual-rule scheduling and retention preparation
+
+Support independent recurring rules and explicit private queue checkpoint without deleting jobs.

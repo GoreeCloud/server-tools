@@ -36,3 +36,4 @@ jobs:
       - run: python3 tests/agent.py target/debug/gc-serverd
       - run: python3 tests/network_rate.py target/debug/gc-server
       - run: python3 tests/schedule.py target/debug/gc-server
+      - run: python3 tests/dual_schedule.py target/debug/gc-server
