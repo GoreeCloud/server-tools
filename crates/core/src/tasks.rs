@@ -2,12 +2,15 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::{bounded_read, evidence, snapshot};
+    use rustix::fs::{
+        fchmod, flock, open, openat, renameat, statat, unlinkat, AtFlags, Dir, FlockOperation,
+        Mode, OFlags,
+    };
     use std::{
-        fs::{self, File, OpenOptions},
+        fs::{self, File},
         io::Write,
-        os::unix::fs::{MetadataExt, OpenOptionsExt},
-        path::{Path, PathBuf},
-        process::{Command, Stdio},
+        os::unix::fs::MetadataExt,
+        path::Path,
     };
     const MAX: usize = 128;
     const HEADER: &str = "gc-server-task-queue-v1\n";
@@ -151,107 +154,166 @@ mod linux {
         out
     }
     pub(crate) struct Queue {
-        pub(crate) path: PathBuf,
         pub(crate) dir: File,
         uid: u32,
     }
     impl Queue {
         pub(crate) fn lock(path: &Path) -> R<Self> {
+            use std::path::Component;
+            let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
             if !path.is_absolute()
                 || path == Path::new("/")
                 || fs::canonicalize(path).ok().as_deref() != Some(path)
             {
                 return Err("private_absolute_queue_required");
             }
-            let dir = File::open(path).map_err(|_| "queue_unavailable")?;
+            let mut fd = open("/", flags, Mode::empty()).map_err(|_| "queue_unavailable")?;
+            for component in path.components() {
+                match component {
+                    Component::RootDir => {}
+                    Component::Normal(name) => {
+                        fd = openat(&fd, name, flags, Mode::empty())
+                            .map_err(|_| "queue_unavailable")?;
+                    }
+                    _ => return Err("private_absolute_queue_required"),
+                }
+            }
+            let dir = File::from(fd);
+            let uid = rustix::process::geteuid().as_raw();
             let m = dir.metadata().map_err(|_| "queue_unavailable")?;
-            let uid = fs::metadata("/proc/self")
-                .map_err(|_| "identity_unavailable")?
-                .uid();
             if !m.is_dir() || m.uid() != uid || m.mode() & 0o7777 != 0o700 {
                 return Err("private_queue_mode_required");
             }
-            let status = Command::new("/usr/bin/flock")
-                .args(["-n", "0"])
-                .env_clear()
-                .env("LC_ALL", "C")
-                .stdin(Stdio::from(
-                    dir.try_clone().map_err(|_| "queue_lock_failed")?,
-                ))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map_err(|_| "queue_lock_failed")?;
-            if !status.success() {
-                return Err("queue_busy_or_lock_failed");
-            }
-            Ok(Self {
-                path: path.to_owned(),
-                dir,
-                uid,
-            })
+            flock(&dir, FlockOperation::NonBlockingLockExclusive)
+                .map_err(|_| "queue_busy_or_lock_failed")?;
+            Ok(Self { dir, uid })
         }
-        pub(crate) fn check_file(&self, p: &Path) -> R<()> {
-            let m = fs::symlink_metadata(p).map_err(|_| "queue_unavailable")?;
-            if !m.is_file() || m.uid() != self.uid || m.mode() & 0o7777 != 0o600 || m.nlink() != 1 {
+        fn name(name: &str) -> R<&str> {
+            if name.is_empty()
+                || name == "."
+                || name == ".."
+                || name.len() > 255
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                return Err("invalid_private_name");
+            }
+            Ok(name)
+        }
+        pub(crate) fn present(&self, name: &str) -> R<bool> {
+            match statat(&self.dir, Self::name(name)?, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(_) => Ok(true),
+                Err(rustix::io::Errno::NOENT) => Ok(false),
+                Err(_) => Err("queue_unavailable"),
+            }
+        }
+        pub(crate) fn empty(&self) -> R<bool> {
+            let iter = Dir::read_from(&self.dir).map_err(|_| "queue_unavailable")?;
+            for entry in iter {
+                let entry = entry.map_err(|_| "queue_unavailable")?;
+                if !matches!(entry.file_name().to_bytes(), b"." | b"..") {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        pub(crate) fn open_file(&self, name: &str) -> R<File> {
+            let name = Self::name(name)?;
+            // O_PATH pins the exact inode without opening a FIFO/device for I/O.
+            let fd = openat(
+                &self.dir,
+                name,
+                OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| "queue_unavailable")?;
+            let pinned = File::from(fd);
+            let before = pinned.metadata().map_err(|_| "queue_unavailable")?;
+            if !before.is_file()
+                || before.uid() != self.uid
+                || before.mode() & 0o7777 != 0o600
+                || before.nlink() != 1
+            {
                 return Err("unsafe_queue_file");
             }
-            Ok(())
+            use std::os::fd::AsRawFd;
+            // Trusted Linux procfs: reopen the already checked inode, not its mutable name.
+            let file = File::open(format!("/proc/self/fd/{}", pinned.as_raw_fd()))
+                .map_err(|_| "queue_unavailable")?;
+            let after = file.metadata().map_err(|_| "queue_unavailable")?;
+            if !after.is_file()
+                || after.uid() != self.uid
+                || after.mode() & 0o7777 != 0o600
+                || after.nlink() != 1
+                || before.dev() != after.dev()
+                || before.ino() != after.ino()
+            {
+                return Err("unsafe_queue_file");
+            }
+            Ok(file)
+        }
+        pub(crate) fn create(&self, name: &str) -> R<File> {
+            let fd = openat(
+                &self.dir,
+                Self::name(name)?,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .map_err(|_| "queue_create_failed")?;
+            // Restore exact requested private mode even under a restrictive umask.
+            fchmod(&fd, Mode::RUSR | Mode::WUSR).map_err(|_| "queue_create_failed")?;
+            Ok(File::from(fd))
+        }
+        pub(crate) fn replace(&self, stage: &str, target: &str) -> R<()> {
+            self.open_file(stage)?;
+            self.open_file(target)?;
+            renameat(
+                &self.dir,
+                Self::name(stage)?,
+                &self.dir,
+                Self::name(target)?,
+            )
+            .map_err(|_| "queue_replace_failed")
+        }
+        pub(crate) fn remove(&self, name: &str) -> R<()> {
+            self.open_file(name)?;
+            unlinkat(&self.dir, Self::name(name)?, AtFlags::empty())
+                .map_err(|_| "queue_remove_failed")
         }
         fn load(&self) -> R<Vec<Job>> {
-            let p = self.path.join("queue.v1");
-            self.check_file(&p)?;
-            let f = File::open(p).map_err(|_| "queue_unavailable")?;
-            decode(&bounded_read(f).map_err(|_| "invalid_queue_data")?)
+            decode(&bounded_read(self.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?)
         }
         fn init(&self) -> R<()> {
-            if fs::read_dir(&self.path)
-                .map_err(|_| "queue_unavailable")?
-                .next()
-                .is_some()
-            {
+            if !self.empty()? {
                 return Err("queue_directory_not_empty");
             }
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(self.path.join("queue.v1"))
-                .map_err(|_| "queue_init_failed")?;
+            let mut f = self.create("queue.v1").map_err(|_| "queue_init_failed")?;
             f.write_all(HEADER.as_bytes())
                 .and_then(|_| f.sync_all())
                 .and_then(|_| self.dir.sync_all())
                 .map_err(|_| "queue_init_failed")
         }
         fn save(&self, jobs: &[Job]) -> R<()> {
-            let p = self.path.join("queue.v1");
-            self.check_file(&p)?;
-            let tmp = self.path.join("queue.next");
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp)
+            self.open_file("queue.v1")?;
+            let mut f = self
+                .create("queue.next")
                 .map_err(|_| "queue_stage_exists_or_unavailable")?;
             f.write_all(encode(jobs).as_bytes())
                 .and_then(|_| f.sync_all())
                 .map_err(|_| "queue_write_failed")?;
-            fs::rename(&tmp, &p).map_err(|_| "queue_replace_failed")?;
+            self.replace("queue.next", "queue.v1")?;
             self.dir.sync_all().map_err(|_| "queue_commit_uncertain")
         }
         fn recover_stage(&self) -> R<bool> {
-            let p = self.path.join("queue.next");
-            match fs::symlink_metadata(&p) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-                Ok(_) => {
-                    self.check_file(&p)?;
-                    fs::remove_file(p)
-                        .and_then(|_| self.dir.sync_all())
-                        .map_err(|_| "queue_stage_recovery_failed")?;
-                    Ok(true)
-                }
-                Err(_) => Err("queue_stage_unavailable"),
+            if !self.present("queue.next")? {
+                return Ok(false);
             }
+            self.remove("queue.next")?;
+            self.dir
+                .sync_all()
+                .map_err(|_| "queue_stage_recovery_failed")?;
+            Ok(true)
         }
     }
     fn id(s: &str) -> R<u64> {
@@ -367,6 +429,46 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn descriptor_survives_directory_rename() {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            let base = std::env::temp_dir().join(format!(
+                "gc-private-anchor-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+            let original = base.join("original");
+            let moved = base.join("moved");
+            fs::DirBuilder::new().mode(0o700).create(&original).unwrap();
+            let q = Queue::lock(&original).unwrap();
+            q.init().unwrap();
+            fs::rename(&original, &moved).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(&original).unwrap();
+            fs::write(original.join("queue.v1"), b"untouched").unwrap();
+            fs::set_permissions(original.join("queue.v1"), fs::Permissions::from_mode(0o600))
+                .unwrap();
+            q.save(&[Job {
+                id: 1,
+                kind: Kind::Snapshot,
+                state: State::Queued,
+                outcome: "none",
+            }])
+            .unwrap();
+            assert_eq!(q.load().unwrap().len(), 1);
+            assert_eq!(fs::read(original.join("queue.v1")).unwrap(), b"untouched");
+            assert!(fs::read_to_string(moved.join("queue.v1"))
+                .unwrap()
+                .contains("snapshot"));
+            assert!(Queue::lock(&moved).is_err());
+            assert!(q.create("../escape").is_err());
+            drop(q);
+            fs::remove_dir_all(base).unwrap();
+        }
         #[test]
         fn roundtrip() {
             let j = decode("gc-server-task-queue-v1\n1\tdiagnose\tcompleted\tattention\n").unwrap();

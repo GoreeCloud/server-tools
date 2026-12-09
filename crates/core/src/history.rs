@@ -3,9 +3,7 @@
 mod linux {
     use crate::{admin, bounded_read, readiness::sha256, snapshot, tasks::PrivateDir};
     use std::{
-        fs::{self, File, OpenOptions},
         io::Write,
-        os::unix::fs::OpenOptionsExt,
         path::Path,
         time::{SystemTime, UNIX_EPOCH},
     };
@@ -294,33 +292,21 @@ mod linux {
             _ => return Err("invalid_history_arguments"),
         }
         let q = PrivateDir::lock(Path::new(path))?;
-        let p = q.path.join("history.v1");
-        let stage = q.path.join("history.next");
+        let p = "history.v1";
+        let stage = "history.next";
         if action == "init" {
-            if fs::read_dir(&q.path)
-                .map_err(|_| "history_unavailable")?
-                .next()
-                .is_some()
-            {
+            if !q.empty()? {
                 return Err("history_directory_not_empty");
             }
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&p)
-                .map_err(|_| "history_init_failed")?;
+            let mut f = q.create(p).map_err(|_| "history_init_failed")?;
             f.write_all(HEADER.as_bytes())
                 .and_then(|_| f.sync_all())
                 .and_then(|_| q.dir.sync_all())
                 .map_err(|_| "history_init_failed")?;
             return Ok(r#"{"schema":1,"initialized":true}"#.into());
         }
-        q.check_file(&p)?;
-        let mut entries = parse(
-            &bounded_read(File::open(&p).map_err(|_| "history_unavailable")?)
-                .map_err(|_| "invalid_history_data")?,
-        )?;
+        let mut entries =
+            parse(&bounded_read(q.open_file(p)?).map_err(|_| "invalid_history_data")?)?;
         match action {
             "list" => Ok(format!(
                 r#"{{"schema":1,"capacity":{MAX},"entries":[{}],"authenticated":false}}"#,
@@ -331,7 +317,7 @@ mod linux {
                     .join(",")
             )),
             "verify" => Ok(format!(
-                r#"{{"schema":1,"verified_records":{},"integrity_matches":true,"authenticated":false,"deletion_or_rollback_detected":false}}"#,
+                r#"{{"schema":1,"verified_records":{},"integrity_matches":true,"authenticated":false,"deletion_or_rollback_detected":false,"deletion_or_rollback_detection_supported":false}}"#,
                 entries.len()
             )),
             "compare" | "drift" => {
@@ -347,17 +333,11 @@ mod linux {
                 &entries.iter().map(|e| &e.record).collect::<Vec<_>>(),
             )),
             "recover" => {
-                let removed = match fs::symlink_metadata(&stage) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-                    Ok(_) => {
-                        q.check_file(&stage)?;
-                        fs::remove_file(&stage)
-                            .and_then(|_| q.dir.sync_all())
-                            .map_err(|_| "history_recovery_failed")?;
-                        true
-                    }
-                    Err(_) => return Err("history_stage_unavailable"),
-                };
+                let removed = q.present(stage)?;
+                if removed {
+                    q.remove(stage)?;
+                    q.dir.sync_all().map_err(|_| "history_recovery_failed")?;
+                }
                 Ok(format!(
                     r#"{{"schema":1,"discarded_uncommitted_stage":{removed},"verified_records":{}}}"#,
                     entries.len()
@@ -367,25 +347,21 @@ mod linux {
                 if entries.len() == MAX {
                     return Err("history_capacity");
                 }
-                match fs::symlink_metadata(&stage) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    _ => return Err("history_stage_exists_or_unavailable"),
+                if q.present(stage)? {
+                    return Err("history_stage_exists_or_unavailable");
                 }
                 let record = Record::capture(entries.len() as u64 + 1)?;
                 let digest = record.hash()?;
                 let e = Entry { record, digest };
                 let json = e.json();
                 entries.push(e);
-                let mut f = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&stage)
+                let mut f = q
+                    .create(stage)
                     .map_err(|_| "history_stage_exists_or_unavailable")?;
                 f.write_all(encode(&entries).as_bytes())
                     .and_then(|_| f.sync_all())
                     .map_err(|_| "history_write_failed")?;
-                fs::rename(&stage, &p).map_err(|_| "history_replace_failed")?;
+                q.replace(stage, p).map_err(|_| "history_replace_failed")?;
                 q.dir.sync_all().map_err(|_| "history_commit_uncertain")?;
                 Ok(format!(r#"{{"schema":1,"persisted":true,"entry":{json}}}"#))
             }

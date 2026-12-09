@@ -58,3 +58,5 @@ Development candidate: native interval CPU and block-row I/O samples and privacy
 Development candidate: native root filesystem capacity, legacy df adapter retained for existing workflows.
 
 Development candidate: native privacy-minimized process leader inventory and thread count summary.
+
+Private state hardening: descriptor-relative operations and native flock; formats preserved.

@@ -3,7 +3,7 @@
 mod linux {
     use crate::tasks::PrivateDir;
     use std::{
-        fs::{self, File},
+        fs,
         io::{Read, Seek, SeekFrom},
         os::unix::fs::MetadataExt,
         path::Path,
@@ -37,16 +37,14 @@ mod linux {
         }
         Ok((page, pages, known))
     }
-    fn sidecars(dir: &Path) -> R<()> {
+    fn sidecars(q: &PrivateDir) -> R<()> {
         for name in [
             "database.sqlite-wal",
             "database.sqlite-shm",
             "database.sqlite-journal",
         ] {
-            match fs::symlink_metadata(dir.join(name)) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Ok(_) => return Err("database_sidecar_present"),
-                Err(_) => return Err("database_sidecar_unknown"),
+            if q.present(name).map_err(|_| "database_sidecar_unknown")? {
+                return Err("database_sidecar_present");
             }
         }
         Ok(())
@@ -64,10 +62,9 @@ mod linux {
     }
     pub fn inspect(dir: &str) -> R<String> {
         let q = PrivateDir::lock(Path::new(dir))?;
-        let p = q.path.join("database.sqlite");
-        q.check_file(&p)?;
-        sidecars(&q.path)?;
-        let mut f = File::open(&p).map_err(|_| "database_unavailable")?;
+        let p = "database.sqlite";
+        sidecars(&q)?;
+        let mut f = q.open_file(p)?;
         let before = f.metadata().map_err(|_| "database_unavailable")?;
         let mut h = [0; 100];
         f.read_exact(&mut h)
@@ -77,9 +74,11 @@ mod linux {
         f.seek(SeekFrom::Start(0))
             .and_then(|_| f.read_exact(&mut again))
             .map_err(|_| "database_header_unavailable")?;
-        q.check_file(&p)?;
-        sidecars(&q.path)?;
-        let after = fs::symlink_metadata(&p).map_err(|_| "database_unavailable")?;
+        sidecars(&q)?;
+        let after = q
+            .open_file(p)?
+            .metadata()
+            .map_err(|_| "database_unavailable")?;
         if h != again
             || fingerprint(&before) != fingerprint(&after)
             || fingerprint(&before)
