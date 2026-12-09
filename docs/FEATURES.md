@@ -72,3 +72,5 @@ TaskEngine: two independent schedules, oldest due selection, selective stop, cap
 QueueGuard: digest-bound terminal queue archive, sealed state and explicit one-child successor; no deletion or automatic activation.
 
 QueueGuard: explicit forward lineage audit and digest-bound recovery of safe empty successor prefixes.
+
+QueueGuard operational lineage enforcement: root-first retained locks, archive/marker verification and interrupted seal write freeze.
