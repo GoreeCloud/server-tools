@@ -13,6 +13,7 @@ pub mod history;
 pub mod native;
 pub mod readiness;
 pub mod repair;
+pub mod sampling;
 pub mod security;
 pub mod tasks;
 pub mod updates;
@@ -130,6 +131,18 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.resource.cpu-sample",
+        command: "resource cpu-sample",
+    },
+    Capability {
+        id: "server.storage.io-sample",
+        command: "storage io-sample",
+    },
+    Capability {
+        id: "server.storage.mounts",
+        command: "storage mounts",
+    },
     Capability {
         id: "server.resource.memory",
         command: "resource memory",

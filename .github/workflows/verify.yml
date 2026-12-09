@@ -28,3 +28,4 @@ jobs:
       - run: python3 tests/operations.py target/debug/gc-server
       - run: python3 tests/data_fleet.py target/debug/gc-server
       - run: python3 tests/native.py target/debug/gc-server
+      - run: python3 tests/sampling.py target/debug/gc-server

@@ -1,0 +1,281 @@
+//! Native bounded interval and mount evidence.
+use crate::bounded_read;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    time::{Duration, Instant},
+};
+fn read(path: &str) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    bounded_read(File::open(path).ok()?).ok()
+}
+fn integer(s: &str) -> Option<u64> {
+    let n = s.parse::<u64>().ok()?;
+    (n.to_string() == s).then_some(n)
+}
+fn numbers<'a>(w: impl Iterator<Item = &'a str>) -> Option<Vec<u64>> {
+    w.map(integer).collect()
+}
+type Cpu = [u64; 10];
+fn cpus(s: &str) -> Option<BTreeMap<String, Cpu>> {
+    let mut m = BTreeMap::new();
+    for line in s.lines() {
+        let mut w = line.split_ascii_whitespace();
+        let Some(k) = w.next() else {
+            continue;
+        };
+        if k != "cpu" && k.strip_prefix("cpu").is_none_or(|n| integer(n).is_none()) {
+            continue;
+        }
+        let v: Cpu = numbers(w)?.try_into().ok()?;
+        if v[8] > v[0] || v[9] > v[1] || m.insert(k.into(), v).is_some() || m.len() > 4097 {
+            return None;
+        }
+    }
+    if m.contains_key("cpu") && m.len() > 1 {
+        Some(m)
+    } else {
+        None
+    }
+}
+fn cpu_delta(a: &BTreeMap<String, Cpu>, b: &BTreeMap<String, Cpu>) -> Option<[u128; 4]> {
+    if a.keys().ne(b.keys()) {
+        return None;
+    }
+    for (k, v) in a {
+        if v.iter().zip(b.get(k)?).any(|(x, y)| *x > *y) {
+            return None;
+        }
+    }
+    let x = a.get("cpu")?;
+    let y = b.get("cpu")?;
+    let mut d = [0u128; 8];
+    for i in 0..8 {
+        d[i] = u128::from(y[i].checked_sub(x[i])?);
+    }
+    let total = d.iter().sum::<u128>();
+    if total == 0 {
+        return None;
+    }
+    let idle = d[3];
+    let wait = d[4];
+    let steal = d[7];
+    let active = total - idle - wait - steal;
+    Some([
+        active * 10000 / total,
+        idle * 10000 / total,
+        wait * 10000 / total,
+        steal * 10000 / total,
+    ])
+}
+fn interval(start: Instant) -> Option<u128> {
+    let ms = start.elapsed().as_millis();
+    (500..=5000).contains(&ms).then_some(ms)
+}
+pub fn cpu_sample() -> Option<String> {
+    let a = cpus(&read("/proc/stat")?)?;
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+    let b = cpus(&read("/proc/stat")?)?;
+    let elapsed = interval(start)?;
+    let [active, idle, wait, steal] = cpu_delta(&a, &b)?;
+    Some(format!(
+        r#"{{"schema":1,"scope":"visible_kernel_cpu_counters","elapsed_ms":{elapsed},"requested_interval_ms":500,"logical_cpu_rows":{},"active_bp":{active},"idle_bp":{idle},"iowait_bp":{wait},"steal_bp":{steal},"guest_counted_twice":false,"iowait_reliable":false,"cgroup_budget_assessed":false,"external_command_used":false,"identity_included":false}}"#,
+        a.len() - 1
+    ))
+}
+type Disk = BTreeMap<(u64, u64, String), [u64; 4]>;
+fn disks(s: &str) -> Option<Disk> {
+    let mut m = Disk::new();
+    let mut ids = BTreeSet::new();
+    for l in s.lines() {
+        let mut w = l.split_ascii_whitespace();
+        let major = integer(w.next()?)?;
+        let minor = integer(w.next()?)?;
+        let name = w.next()?;
+        if name.len() > 255 || name.is_empty() || !ids.insert((major, minor)) {
+            return None;
+        }
+        let v = numbers(w)?;
+        if !matches!(v.len(), 11 | 15 | 17) {
+            return None;
+        }
+        if m.insert((major, minor, name.into()), [v[0], v[2], v[4], v[6]])
+            .is_some()
+            || m.len() > 2048
+        {
+            return None;
+        }
+    }
+    (!m.is_empty()).then_some(m)
+}
+fn disk_delta(a: &Disk, b: &Disk) -> Option<[u128; 4]> {
+    if a.keys().ne(b.keys()) {
+        return None;
+    }
+    let mut d = [0u128; 4];
+    for (k, v) in a {
+        let w = b.get(k)?;
+        for i in 0..4 {
+            d[i] += u128::from(w[i].checked_sub(v[i])?);
+        }
+    }
+    Some(d)
+}
+pub fn disk_sample() -> Option<String> {
+    let a = disks(&read("/proc/diskstats")?)?;
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+    let b = disks(&read("/proc/diskstats")?)?;
+    let elapsed = interval(start)?;
+    let [r, rs, w, ws] = disk_delta(&a, &b)?;
+    Some(format!(
+        r#"{{"schema":1,"scope":"visible_block_device_row_sum","elapsed_ms":{elapsed},"requested_interval_ms":500,"rows_observed":{},"read_operations_delta":{r},"write_operations_delta":{w},"read_bytes_delta":{},"write_bytes_delta":{},"read_bytes_per_second_estimate":{},"write_bytes_per_second_estimate":{},"layered_devices_may_double_count":true,"physical_device_throughput_verified":false,"device_identity_verified":false,"identity_included":false,"external_command_used":false}}"#,
+        a.len(),
+        rs * 512,
+        ws * 512,
+        rs * 512 * 1000 / elapsed,
+        ws * 512 * 1000 / elapsed
+    ))
+}
+#[derive(Debug, PartialEq, Eq)]
+struct Mounts {
+    total: usize,
+    ro: usize,
+    rw: usize,
+    nosuid: usize,
+    nodev: usize,
+    noexec: usize,
+    root: usize,
+}
+fn mounts(s: &str) -> Option<Mounts> {
+    let mut m = Mounts {
+        total: 0,
+        ro: 0,
+        rw: 0,
+        nosuid: 0,
+        nodev: 0,
+        noexec: 0,
+        root: 0,
+    };
+    let mut ids = BTreeSet::new();
+    for l in s.lines() {
+        let (a, b) = l.split_once(" - ")?;
+        let f: Vec<_> = a.split_ascii_whitespace().collect();
+        let g: Vec<_> = b.split_ascii_whitespace().collect();
+        if f.len() < 6
+            || g.len() != 3
+            || !ids.insert(integer(f[0])?)
+            || integer(f[1]).is_none()
+            || !f[3].starts_with('/')
+            || !f[4].starts_with('/')
+        {
+            return None;
+        }
+        let (major, minor) = f[2].split_once(':')?;
+        integer(major)?;
+        integer(minor)?;
+        let opts: BTreeSet<_> = f[5].split(',').collect();
+        match (opts.contains("ro"), opts.contains("rw")) {
+            (true, false) => m.ro += 1,
+            (false, true) => m.rw += 1,
+            _ => return None,
+        }
+        m.nosuid += usize::from(opts.contains("nosuid"));
+        m.nodev += usize::from(opts.contains("nodev"));
+        m.noexec += usize::from(opts.contains("noexec"));
+        m.root += usize::from(f[4] == "/");
+        m.total += 1;
+        if m.total > 4096 {
+            return None;
+        }
+    }
+    (m.total > 0 && m.root > 0).then_some(m)
+}
+pub fn mount_summary() -> Option<String> {
+    let m = mounts(&read("/proc/self/mountinfo")?)?;
+    Some(format!(
+        r#"{{"schema":1,"scope":"current_mount_namespace","mount_rows":{},"per_mount_read_only":{},"per_mount_read_write":{},"nosuid_rows":{},"nodev_rows":{},"noexec_rows":{},"root_mountpoint_rows":{},"capacity_assessed":false,"security_compliance_verified":false,"paths_included":false,"sources_included":false,"external_command_used":false}}"#,
+        m.total, m.ro, m.rw, m.nosuid, m.nodev, m.noexec, m.root
+    ))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cpu(a: u64, b: u64) -> String {
+        format!("cpu {a} 0 0 {b} 0 0 0 0 0 0\ncpu0 {a} 0 0 {b} 0 0 0 0 0 0\n")
+    }
+    #[test]
+    fn cpu_known() {
+        let a = cpus(&cpu(10, 10)).unwrap();
+        let b = cpus(&cpu(12, 18)).unwrap();
+        assert_eq!(cpu_delta(&a, &b), Some([2000, 8000, 0, 0]));
+    }
+    #[test]
+    fn cpu_discontinuities() {
+        let a = cpus(&cpu(10, 10)).unwrap();
+        assert!(cpu_delta(&a, &a).is_none());
+        assert!(cpu_delta(&a, &cpus(&cpu(9, 12)).unwrap()).is_none());
+        assert!(cpu_delta(&a, &cpus(&cpu(12, 18).replace("cpu0", "cpu1")).unwrap()).is_none());
+    }
+    #[test]
+    fn cpu_guest() {
+        let a = cpus(&cpu(10, 10)).unwrap();
+        let b = cpus("cpu 12 0 0 18 0 0 0 0 2 0\ncpu0 12 0 0 18 0 0 0 0 2 0\n").unwrap();
+        assert_eq!(cpu_delta(&a, &b), Some([2000, 8000, 0, 0]));
+    }
+    #[test]
+    fn cpu_malformed() {
+        assert!(cpus("cpu 1 2 3\n").is_none());
+        assert!(cpus(&format!("{}{}", cpu(1, 1), cpu(1, 1))).is_none());
+    }
+    fn disk(name: &str, n: u64) -> String {
+        format!("8 0 {name} {n} 0 {n} 0 {n} 0 {n} 0 0 0 0\n")
+    }
+    #[test]
+    fn disk_known() {
+        let a = disks(&disk("a", 1)).unwrap();
+        let b = disks(&disk("a", 3)).unwrap();
+        assert_eq!(disk_delta(&a, &b), Some([2, 2, 2, 2]));
+    }
+    #[test]
+    fn disk_discontinuity() {
+        let a = disks(&disk("a", 3)).unwrap();
+        assert!(disk_delta(&a, &disks(&disk("a", 2)).unwrap()).is_none());
+        assert!(disk_delta(&a, &disks(&disk("b", 4)).unwrap()).is_none());
+    }
+    #[test]
+    fn disk_malformed() {
+        assert!(disks("8 0 a 1 2").is_none());
+        assert!(disks(&format!("{}{}", disk("a", 1), disk("b", 1))).is_none());
+    }
+    const M:&str="1 0 8:1 / / rw,relatime - ext4 /dev/private rw\n2 1 0:2 / /private\\040path ro,nosuid,nodev,noexec - tmpfs tmpfs rw\n";
+    #[test]
+    fn mount_counts() {
+        assert_eq!(
+            mounts(M),
+            Some(Mounts {
+                total: 2,
+                ro: 1,
+                rw: 1,
+                nosuid: 1,
+                nodev: 1,
+                noexec: 1,
+                root: 1
+            })
+        );
+    }
+    #[test]
+    fn mount_reject() {
+        for s in [
+            "",
+            "1 0 8:1 / / ro,rw - ext4 x rw\n",
+            "1 0 8:1 / / rw - ext4 x\n",
+        ] {
+            assert!(mounts(s).is_none());
+        }
+        assert!(mounts(&format!("{M}{M}")).is_none());
+    }
+}
