@@ -86,3 +86,7 @@ Add gc-serverd with exact request allowlist, same-UID peer checks and finite con
 ## Native network rate
 
 Add bounded non-loopback interval counters and estimated transfer rates.
+
+## TaskEngine scheduling preview
+
+Add explicit durable recurring rule and coalesced enqueue with existing private queue recovery.

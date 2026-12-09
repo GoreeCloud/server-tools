@@ -48,3 +48,5 @@ See [private state hardening](docs/PRIVATE-STATE.md) for descriptor-anchored per
 See [local agent preview](docs/LOCAL-AGENT.md) for gc-serverd bounded foreground IPC.
 
 See [native network rate](docs/NETWORK-RATE.md) for scoped transfer-rate diagnostics.
+
+See [TaskEngine scheduler](docs/TASK-SCHEDULER.md) for explicit durable recurring-rule ticks.

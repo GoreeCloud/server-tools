@@ -64,3 +64,5 @@ Private state hardening: descriptor-relative operations and native flock; format
 Development preview: gc-serverd bounded foreground local Unix IPC, same nonroot UID and four read-only actions.
 
 Development preview: native non-loopback network interval sampling with per-row reset rejection.
+
+TaskEngine scheduler preview: one local recurring diagnostic rule, atomic rule/job commit, explicit tick, no automatic execution.

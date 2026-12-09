@@ -153,6 +153,125 @@ mod linux {
         }
         out
     }
+
+    const SCHEDULE_HEADER: &str = "gc-server-task-queue-v2\n";
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Schedule {
+        kind: Kind,
+        interval: u64,
+        last: u64,
+        next: u64,
+    }
+    fn canonical_u64(s: &str) -> R<u64> {
+        let n = s.parse::<u64>().map_err(|_| "invalid_schedule_record")?;
+        if n.to_string() != s {
+            return Err("invalid_schedule_record");
+        }
+        Ok(n)
+    }
+    fn schedule_interval(s: &str) -> R<u64> {
+        let n = canonical_u64(s).map_err(|_| "invalid_schedule_interval")?;
+        if !(60..=86400).contains(&n) {
+            return Err("invalid_schedule_interval");
+        }
+        Ok(n)
+    }
+    impl Schedule {
+        fn new(kind: Kind, interval: u64, now: u64) -> R<Self> {
+            let next = now.checked_add(interval).ok_or("schedule_clock_overflow")?;
+            Ok(Self {
+                kind,
+                interval,
+                last: now,
+                next,
+            })
+        }
+        fn record(self) -> String {
+            format!(
+                "schedule\t{}\t{}\t{}\t{}\n",
+                self.kind.name(),
+                self.interval,
+                self.last,
+                self.next
+            )
+        }
+        fn parse(s: &str) -> R<Self> {
+            let fields: Vec<_> = s.split('\t').collect();
+            let ["schedule", kind, interval, last, next] = fields.as_slice() else {
+                return Err("invalid_schedule_record");
+            };
+            let r = Self::new(
+                Kind::parse(kind)?,
+                schedule_interval(interval)?,
+                canonical_u64(last)?,
+            )?;
+            if r.next != canonical_u64(next)? {
+                return Err("invalid_schedule_record");
+            }
+            Ok(r)
+        }
+        fn json(self) -> String {
+            format!(
+                r#"{{"kind":"{}","interval_seconds":{},"last_committed_unix_seconds":{},"next_due_unix_seconds":{},"clock_trusted":false}}"#,
+                self.kind.name(),
+                self.interval,
+                self.last,
+                self.next
+            )
+        }
+        fn decision(self, now: u64, jobs: &[Job]) -> R<&'static str> {
+            if now < self.last {
+                return Err("schedule_clock_regressed");
+            }
+            if now < self.next {
+                return Ok("not_due");
+            }
+            if jobs
+                .iter()
+                .any(|j| j.kind == self.kind && matches!(j.state, State::Queued | State::Running))
+            {
+                return Ok("pending_job");
+            }
+            if jobs.len() >= MAX {
+                return Err("queue_capacity");
+            }
+            Ok("enqueue")
+        }
+    }
+    fn decode_state(s: &str) -> R<(Vec<Job>, Option<Schedule>)> {
+        if let Some(rest) = s.strip_prefix(SCHEDULE_HEADER) {
+            let (line, body) = rest.split_once('\n').ok_or("invalid_schedule_record")?;
+            let rule = Schedule::parse(line)?;
+            let jobs = decode(&format!("{HEADER}{body}"))?;
+            return Ok((jobs, Some(rule)));
+        }
+        Ok((decode(s)?, None))
+    }
+    fn encode_state(jobs: &[Job], rule: Option<Schedule>) -> String {
+        let data = encode(jobs);
+        match rule {
+            Some(r) => format!(
+                "{SCHEDULE_HEADER}{}{}",
+                r.record(),
+                data.strip_prefix(HEADER).expect("known header")
+            ),
+            None => data,
+        }
+    }
+    fn clock() -> R<u64> {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|t| t.as_secs())
+            .map_err(|_| "schedule_clock_unavailable")
+    }
+    fn schedule_report(rule: Option<Schedule>, decision: &str, job: Option<&Job>) -> String {
+        format!(
+            r#"{{"schema":1,"schedule":{},"decision":"{decision}","job":{},"automatic_execution":false,"missed_intervals_coalesced":true,"host_mutation":false}}"#,
+            rule.map(Schedule::json).unwrap_or_else(|| "null".into()),
+            job.map(Job::json).unwrap_or_else(|| "null".into())
+        )
+    }
+
     pub(crate) struct Queue {
         pub(crate) dir: File,
         uid: u32,
@@ -282,7 +401,12 @@ mod linux {
                 .map_err(|_| "queue_remove_failed")
         }
         fn load(&self) -> R<Vec<Job>> {
-            decode(&bounded_read(self.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?)
+            Ok(self.load_state()?.0)
+        }
+        fn load_state(&self) -> R<(Vec<Job>, Option<Schedule>)> {
+            decode_state(
+                &bounded_read(self.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?,
+            )
         }
         fn init(&self) -> R<()> {
             if !self.empty()? {
@@ -295,11 +419,15 @@ mod linux {
                 .map_err(|_| "queue_init_failed")
         }
         fn save(&self, jobs: &[Job]) -> R<()> {
+            let rule = self.load_state()?.1;
+            self.save_state(jobs, rule)
+        }
+        fn save_state(&self, jobs: &[Job], rule: Option<Schedule>) -> R<()> {
             self.open_file("queue.v1")?;
             let mut f = self
                 .create("queue.next")
                 .map_err(|_| "queue_stage_exists_or_unavailable")?;
-            f.write_all(encode(jobs).as_bytes())
+            f.write_all(encode_state(jobs, rule).as_bytes())
                 .and_then(|_| f.sync_all())
                 .map_err(|_| "queue_write_failed")?;
             self.replace("queue.next", "queue.v1")?;
@@ -333,7 +461,15 @@ mod linux {
         };
         // Validate the entire request before opening or modifying queue state.
         match (action, extra) {
-            ("init" | "list" | "run-next" | "recover", []) => {}
+            (
+                "init" | "list" | "run-next" | "recover" | "schedule-status" | "schedule-tick"
+                | "schedule-stop",
+                [],
+            ) => {}
+            ("schedule-set", [kind, interval]) => {
+                Kind::parse(kind)?;
+                schedule_interval(interval)?;
+            }
             ("submit", [kind]) => {
                 Kind::parse(kind)?;
             }
@@ -348,6 +484,52 @@ mod linux {
             return Ok(r#"{"schema":1,"initialized":true}"#.into());
         }
         let mut jobs = q.load()?;
+        if action.starts_with("schedule-") {
+            let rule = q.load_state()?.1;
+            return match action {
+                "schedule-status" => Ok(schedule_report(rule, "observed", None)),
+                "schedule-set" => {
+                    if rule.is_some() {
+                        return Err("schedule_already_configured");
+                    }
+                    let r = Schedule::new(
+                        Kind::parse(extra[0])?,
+                        schedule_interval(extra[1])?,
+                        clock()?,
+                    )?;
+                    q.save_state(&jobs, Some(r))?;
+                    Ok(schedule_report(Some(r), "configured", None))
+                }
+                "schedule-stop" => {
+                    if rule.is_some() {
+                        q.save_state(&jobs, None)?;
+                    }
+                    Ok(schedule_report(None, "stopped", None))
+                }
+                "schedule-tick" => {
+                    let Some(r) = rule else {
+                        return Ok(schedule_report(None, "not_configured", None));
+                    };
+                    let now = clock()?;
+                    let decision = r.decision(now, &jobs)?;
+                    if decision != "enqueue" {
+                        return Ok(schedule_report(Some(r), decision, None));
+                    }
+                    let next = Schedule::new(r.kind, r.interval, now)?;
+                    let j = Job {
+                        id: jobs.len() as u64 + 1,
+                        kind: r.kind,
+                        state: State::Queued,
+                        outcome: "none",
+                    };
+                    let out = schedule_report(Some(next), "enqueued", Some(&j));
+                    jobs.push(j);
+                    q.save_state(&jobs, Some(next))?;
+                    Ok(out)
+                }
+                _ => Err("invalid_task_arguments"),
+            };
+        }
         match action {
             "list" => Ok(format!(
                 r#"{{"schema":1,"capacity":{MAX},"jobs":[{}]}}"#,
@@ -469,6 +651,55 @@ mod linux {
             drop(q);
             fs::remove_dir_all(base).unwrap();
         }
+
+        #[test]
+        fn schedule_format_and_legacy() {
+            let r = Schedule::new(Kind::Snapshot, 60, 100).unwrap();
+            let data = encode_state(&[], Some(r));
+            assert_eq!(
+                data,
+                "gc-server-task-queue-v2\nschedule\tsnapshot\t60\t100\t160\n"
+            );
+            assert_eq!(decode_state(&data).unwrap().1, Some(r));
+            assert!(decode_state(HEADER).unwrap().1.is_none());
+            for s in [
+                "schedule\tsnapshot\t59\t100\t159",
+                "schedule\tsnapshot\t60\t0100\t160",
+                "schedule\tsnapshot\t60\t100\t161",
+                "schedule\tshell\t60\t100\t160",
+                "schedule\tsnapshot\t86401\t100\t86501",
+            ] {
+                assert!(Schedule::parse(s).is_err());
+            }
+            assert!(Schedule::new(Kind::Snapshot, 60, u64::MAX).is_err());
+        }
+        #[test]
+        fn schedule_decisions() {
+            let r = Schedule::new(Kind::Snapshot, 60, 100).unwrap();
+            assert_eq!(r.decision(99, &[]), Err("schedule_clock_regressed"));
+            assert_eq!(r.decision(159, &[]), Ok("not_due"));
+            assert_eq!(r.decision(160, &[]), Ok("enqueue"));
+            let j = Job {
+                id: 1,
+                kind: Kind::Snapshot,
+                state: State::Queued,
+                outcome: "none",
+            };
+            assert_eq!(
+                r.decision(10000, std::slice::from_ref(&j)),
+                Ok("pending_job")
+            );
+            let jobs = vec![
+                Job {
+                    state: State::Completed,
+                    outcome: "snapshot_observed",
+                    ..j
+                };
+                MAX
+            ];
+            assert_eq!(r.decision(10000, &jobs), Err("queue_capacity"));
+        }
+
         #[test]
         fn roundtrip() {
             let j = decode("gc-server-task-queue-v1\n1\tdiagnose\tcompleted\tattention\n").unwrap();
