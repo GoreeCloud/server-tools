@@ -34,3 +34,7 @@ Add explicit private history capture/list/verify/compare/recover and local integ
 ## DriftSense and ResourceIQ development candidate
 
 Add read-only historical shape assessment and guarded capacity estimates.
+
+## ConfigGuard and RestorePoint development candidate
+
+Add scoped storage policy management, verified checkpoint and recovery copy.

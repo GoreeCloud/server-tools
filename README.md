@@ -22,3 +22,5 @@ See [TaskEngine](docs/TASKENGINE.md) for explicit private local diagnostic queue
 See [TimeTrace](docs/TIMETRACE.md) for private historical snapshots and digest verification.
 
 See [DriftSense and ResourceIQ](docs/DRIFT-RESOURCEIQ.md) for resource-shape evidence and conditional capacity scenarios.
+
+See [ConfigGuard and RestorePoint](docs/CONFIGGUARD-RESTOREPOINT.md) for private storage-policy drift and verified recovery copies.
