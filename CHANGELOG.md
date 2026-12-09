@@ -26,3 +26,7 @@ Add typed readiness checks and independently testable exact-payload integrity re
 ## TaskEngine development candidate
 
 Add cooperative single-writer durable local diagnostic queue with explicit recovery.
+
+## TimeTrace development candidate
+
+Add explicit private history capture/list/verify/compare/recover and local integrity records.

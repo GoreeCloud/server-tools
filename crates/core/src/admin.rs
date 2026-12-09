@@ -69,6 +69,9 @@ fn storage_parse(text: &str) -> Option<Storage> {
     })
 }
 impl Storage {
+    pub(crate) fn history_values(&self) -> (u64, u64, u64) {
+        (self.total, self.available, self.use_percent)
+    }
     pub(crate) fn state(&self) -> &'static str {
         if self.use_percent >= 95 {
             "critical"

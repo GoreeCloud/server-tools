@@ -18,3 +18,5 @@ See [LogStream and InfraSense](docs/LOGSTREAM-INFRASENSE.md) for bounded journal
 See [Preflight and ProofOps](docs/PREFLIGHT-PROOFOPS.md) for readiness and unsigned integrity receipts.
 
 See [TaskEngine](docs/TASKENGINE.md) for explicit private local diagnostic queues.
+
+See [TimeTrace](docs/TIMETRACE.md) for private historical snapshots and digest verification.
