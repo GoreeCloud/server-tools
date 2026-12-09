@@ -4,6 +4,7 @@ pub mod admin;
 pub mod diagnostics;
 pub mod evidence;
 pub mod readiness;
+pub mod tasks;
 
 pub const SCHEMA: u32 = 1;
 pub const MAX_INPUT: u64 = 65_536;
@@ -119,6 +120,30 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.task.init",
+        command: "task init",
+    },
+    Capability {
+        id: "server.task.list",
+        command: "task list",
+    },
+    Capability {
+        id: "server.task.submit",
+        command: "task submit",
+    },
+    Capability {
+        id: "server.task.cancel",
+        command: "task cancel",
+    },
+    Capability {
+        id: "server.task.run-next",
+        command: "task run-next",
+    },
+    Capability {
+        id: "server.task.recover",
+        command: "task recover",
+    },
+    Capability {
         id: "server.preflight.check",
         command: "preflight check",
     },
@@ -169,7 +194,7 @@ pub const CAPABILITIES: &[Capability] = &[
 ];
 
 pub fn capability_json() -> String {
-    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"read_only","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command)).collect::<Vec<_>>().join(",");
+    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && c.id!="server.task.list" {"local_queue_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
     format!(r#"{{"schema":{},"capabilities":[{}]}}"#, SCHEMA, values)
 }
 

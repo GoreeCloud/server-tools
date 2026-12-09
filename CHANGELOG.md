@@ -22,3 +22,7 @@ Add bounded journal priority sampling and typed cross-module diagnostic aggregat
 ## Preflight and ProofOps development candidate
 
 Add typed readiness checks and independently testable exact-payload integrity receipts.
+
+## TaskEngine development candidate
+
+Add cooperative single-writer durable local diagnostic queue with explicit recovery.
