@@ -9,6 +9,7 @@ pub mod evidence;
 pub mod history;
 pub mod readiness;
 pub mod repair;
+pub mod security;
 pub mod tasks;
 
 pub const SCHEMA: u32 = 1;
@@ -124,6 +125,10 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.security.audit",
+        command: "security audit",
+    },
     Capability {
         id: "server.endpoint.check",
         command: "endpoint check",

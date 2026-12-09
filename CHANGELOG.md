@@ -46,3 +46,7 @@ Add local recovery verification and evidence-backed advisory plans.
 ## EndpointWatch and CrossEngine development candidate
 
 Add bounded loopback connectivity and local interoperability discovery.
+
+## SecureOps development candidate
+
+Add selected read-only kernel control assessment and IPv6 loopback fixture coverage.
