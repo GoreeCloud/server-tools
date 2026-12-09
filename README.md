@@ -46,3 +46,5 @@ See [native process inventory](docs/NATIVE-PROCESSES.md) for selected ps-style a
 See [private state hardening](docs/PRIVATE-STATE.md) for descriptor-anchored persistence and trust boundaries.
 
 See [local agent preview](docs/LOCAL-AGENT.md) for gc-serverd bounded foreground IPC.
+
+See [native network rate](docs/NETWORK-RATE.md) for scoped transfer-rate diagnostics.
