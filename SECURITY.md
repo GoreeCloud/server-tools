@@ -1,0 +1,3 @@
+# Security and privacy
+
+Least privilege, narrow broker, deny by default, role/attribute/host/capability scopes, mTLS, revocable enrollment, signed plans, replay protection, resource limits, sandboxing where supported, credential references, redaction, minimization, tamper-evident receipts, signed packages and SBOM. AI/MCP cannot expose unrestricted shell or self-authorize. Consequential mutations require exact plan binding, appropriate approval and recovery review. Test denial, invalid inputs, revocation, outages, concurrency, crashes and restores. Wardveil and GoreeShield distinct. No advertising, paywalls or mandatory subscriptions.

@@ -1,0 +1,3 @@
+# CLI and API
+
+Planned gc-server commands: status, doctor, host list, fleet status, health check, service list, network inspect, storage inspect, security audit, endpoint check, config diff, recovery verify, update plan, task list, repair plan, capability list, mesh status. Help, version, completion, JSON/JSONL/YAML/CSV/tables, quiet, verbose, no-color, stable exit codes, timeouts and dry runs. No secret arguments. Read-only default, scoped approval for changes. Versioned typed API and OpenAPI capability/risk schemas. Reusable CLI gaps remain in UCLI under December 6 policy; product-specific interfaces belong here. MCP if adopted: verify official stateless 2026-07-28 or newer compatible revision and actual wire behavior.

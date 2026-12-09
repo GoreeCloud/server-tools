@@ -1,0 +1,26 @@
+# Implemented features
+
+No runtime feature is implemented or verified. Documentation is not implementation evidence. Record exact commit, environment, tests, results and limitations for each future feature. No production agent, controller, release, DNS or live integrations.
+
+# Planned features
+
+| Module | Command namespace | Responsibility |
+|---|---|---|
+| ServerCore | host | Enrollment, inventory, hardware/OS, lifecycle |
+| Pulse | health | Continuous health, resources and anomalies |
+| Fleet | fleet | Host groups, coordinated operations and rolling updates |
+| ServiceFlow | service | Systemd dependencies and bounded recovery |
+| NetScope | network | Interfaces, routes, DNS, sockets, TLS diagnostics |
+| StorageCore | storage | Disks, mounts, capacity and forecasts |
+| ContainerOps | container | Qualified GoreeCloud Containers lifecycle |
+| SecureOps | security | Posture, permissions, Wardveil findings |
+| RecoveryCore | recovery | Backup integrity, restore coordination and drills |
+| LogStream | logs | Structured logs, correlation, redaction and retention |
+| UpdateFlow | update | Package plans, maintenance windows, reboots |
+| TaskEngine | task | Durable schedules, DAGs, retries and cancellation |
+| ConfigGuard | config | Snapshots, validation, drift and reconciliation |
+| EndpointWatch | endpoint | HTTP/DNS/TLS/API checks and Headless verification |
+| DataOps | database | Database health, backups and maintenance |
+| RepairEngine | repair | Approved remediation plans and verification |
+
+Nine signature features: InfraSense evidence correlation; SelfHeal bounded preauthorized recovery; DriftSense drift detection; TimeTrace change and failure chronology; Preflight dependency/risk/recovery checks; RestorePoint supported checkpoints; ProofOps digest-bound receipts; ResourceIQ resource forecasting; CrossEngine authorized UCLI and Headless coordination. All planned.

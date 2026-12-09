@@ -1,0 +1,4 @@
+# Changelogs
+
+## 2026-12-08 — Planning baseline
+I establish independent Server Tools scope, 16 modules, nine signature features, architecture, integration boundaries and eight roadmap gates. No runtime implementation, official release or production deployment.

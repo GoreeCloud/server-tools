@@ -1,0 +1,8 @@
+# GoreeCloud Server Tools
+
+One infrastructure. Independent tools. Unified control.
+
+Native open-source Linux server operations platform planned for host and fleet management, diagnostics, durable jobs and policy-controlled maintenance. Independent of [UCLI](https://github.com/GoreeCloud/UCLI-tools) and [Headless](https://github.com/GoreeCloud/headless). **Documentation-only baseline; no runtime implementation or release.**
+
+[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Architecture](docs/ARCHITECTURE.md) · [License](LICENSE).
+

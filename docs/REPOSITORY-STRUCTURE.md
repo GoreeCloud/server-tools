@@ -1,0 +1,3 @@
+# Repository structure
+
+Target Rust workspace: apps/{gc-server,gc-serverd,gc-server-controller,gc-server-tui}; crates/{core,contracts,agent,controller,permissions,scheduler,execution,evidence,transport}; modules/{host,health,fleet,services,network,storage,containers,security,recovery,logs,updates,tasks,configuration,endpoints,databases,repair}; integrations/{ucli,headless,mesh,identity,wardveil,goreeshield,open-sync,notify,ai}; protocols/{api,events,schemas,mcp}; packaging/{systemd,deb,rpm,oci}; policies, playbooks, tests, benchmarks, docs. Mandatory docs/ROADMAP.md, docs/FEATURES.md, docs/OBJECTIVES.md, README, LICENSE, SECURITY.md and CHANGELOG.md. No runtime source implied.
