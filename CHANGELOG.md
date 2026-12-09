@@ -18,3 +18,7 @@ Add bounded fixed-command adapters, capacity assessment and privacy-minimized se
 ## LogStream and InfraSense development candidate
 
 Add bounded journal priority sampling and typed cross-module diagnostic aggregation.
+
+## Preflight and ProofOps development candidate
+
+Add typed readiness checks and independently testable exact-payload integrity receipts.

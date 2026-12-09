@@ -104,7 +104,62 @@ fn overall(health: &str, storage: &str, service: &str, logs: &str, net: bool) ->
         "no_flagged_findings"
     }
 }
-pub fn report() -> String {
+pub(crate) struct Assessment {
+    health: &'static str,
+    storage: &'static str,
+    services: &'static str,
+    journal: &'static str,
+    network: bool,
+    observed: usize,
+}
+impl Assessment {
+    pub(crate) fn state(&self) -> &'static str {
+        overall(
+            self.health,
+            self.storage,
+            self.services,
+            self.journal,
+            self.network,
+        )
+    }
+    #[cfg(test)]
+    pub(crate) fn test_fixture(
+        health: &'static str,
+        storage: &'static str,
+        services: &'static str,
+        journal: &'static str,
+        network: bool,
+    ) -> Self {
+        Self {
+            health,
+            storage,
+            services,
+            journal,
+            network,
+            observed: 5,
+        }
+    }
+    pub(crate) fn json(&self) -> String {
+        let Self {
+            health: hs,
+            storage: ss,
+            services: us,
+            journal: js,
+            network,
+            observed,
+        } = self;
+        let net = if *network {
+            "counters_observed_not_assessed"
+        } else {
+            "unavailable"
+        };
+        format!(
+            r#"{{"schema":1,"policy":"infrasense-preview-v1","scope":"local_sequential_evidence","state":"{}","sources_observed":{observed},"sources_expected":5,"health":"{hs}","storage":"{ss}","services":"{us}","journal":"{js}","network":"{net}","atomic_snapshot":false,"root_cause_established":false,"remediation_performed":false}}"#,
+            self.state()
+        )
+    }
+}
+pub(crate) fn collect() -> Assessment {
     let h = diagnostics::health();
     let s = admin::storage();
     let u = admin::services();
@@ -124,15 +179,17 @@ pub fn report() -> String {
     .into_iter()
     .filter(|v| *v)
     .count();
-    let net = if n.is_some() {
-        "counters_observed_not_assessed"
-    } else {
-        "unavailable"
-    };
-    format!(
-        r#"{{"schema":1,"policy":"infrasense-preview-v1","scope":"local_sequential_evidence","state":"{}","sources_observed":{observed},"sources_expected":5,"health":"{hs}","storage":"{ss}","services":"{us}","journal":"{js}","network":"{net}","atomic_snapshot":false,"root_cause_established":false,"remediation_performed":false}}"#,
-        overall(hs, ss, us, js, n.is_some())
-    )
+    Assessment {
+        health: hs,
+        storage: ss,
+        services: us,
+        journal: js,
+        network: n.is_some(),
+        observed,
+    }
+}
+pub fn report() -> String {
+    collect().json()
 }
 #[cfg(test)]
 mod tests {

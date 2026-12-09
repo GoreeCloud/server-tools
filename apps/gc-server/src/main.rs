@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Write};
 use std::process::ExitCode;
-const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  storage inspect    StorageCore root capacity (JSON)\n  service inspect    ServiceFlow unit counts (JSON)\n  logs inspect       LogStream journal sample (JSON)\n  diagnose           InfraSense evidence report (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
+const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  storage inspect    StorageCore root capacity (JSON)\n  service inspect    ServiceFlow unit counts (JSON)\n  logs inspect       LogStream journal sample (JSON)\n  diagnose           InfraSense evidence report (JSON)\n  preflight check    Maintenance readiness (JSON)\n  proof capture      Unsigned integrity receipt (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
 
 fn run(args: &[String]) -> (u8, String, bool) {
     use gc_server_core::{capability_json, snapshot, SCHEMA};
@@ -32,6 +32,14 @@ fn run(args: &[String]) -> (u8, String, bool) {
             None => (1,r#"{"schema":1,"error":"journal_unavailable"}"#.into(),false),
         },
         ["diagnose"] => (0,gc_server_core::evidence::report(),false),
+        ["preflight","check"] => match gc_server_core::readiness::preflight() {
+            Some(p) => (0,p,false),
+            None => (1,r#"{"schema":1,"error":"preflight_unavailable"}"#.into(),false),
+        },
+        ["proof","capture"] => match gc_server_core::readiness::receipt() {
+            Some(p) => (0,p,false),
+            None => (1,r#"{"schema":1,"error":"proof_unavailable"}"#.into(),false),
+        },
         ["doctor"] => match snapshot() {
             Ok(_) => (0,r#"{"schema":1,"snapshot_ready":true,"scope":"local_kernel_view","agent_ready":false}"#.into(),false),
             Err(_) => (1,r#"{"schema":1,"snapshot_ready":false,"error":"snapshot_unavailable","agent_ready":false}"#.into(),false),

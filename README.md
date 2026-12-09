@@ -14,3 +14,5 @@ See [Pulse and NetScope](docs/PULSE-NETSCOPE.md) for local health assessments an
 See [StorageCore and ServiceFlow](docs/STORAGE-SERVICE.md) for root capacity and service-manager counts.
 
 See [LogStream and InfraSense](docs/LOGSTREAM-INFRASENSE.md) for bounded journal and evidence reports.
+
+See [Preflight and ProofOps](docs/PREFLIGHT-PROOFOPS.md) for readiness and unsigned integrity receipts.
