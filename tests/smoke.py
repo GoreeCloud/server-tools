@@ -24,7 +24,7 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 10
+        assert len(data["capabilities"]) == 12
         assert all(c["mesh"] == "not_qualified" and c["risk"] == "read_only" for c in data["capabilities"])
 assert run("--version").returncode == 0
 assert run("--help").returncode == 0
@@ -59,4 +59,16 @@ assert report.returncode == 0
 d = json.loads(report.stdout)
 assert d["sources_expected"] == 5 and 0 <= d["sources_observed"] <= 5
 assert d["remediation_performed"] is False and d["root_cause_established"] is False
-print("14 CLI smoke scenarios passed")
+import hashlib
+for args in [("preflight","check"),("proof","capture")]:
+    result = subprocess.run([binary,*args],capture_output=True,text=True,timeout=20)
+    assert result.returncode == 0
+    obj=json.loads(result.stdout)
+    payload=obj["payload"] if args[0]=="proof" else obj
+    assert payload["execution_authorized"] is False and payload["plan_bound"] is False
+    assert payload["decision"] in {"blocked","review_required","insufficient_evidence"}
+    if args[0]=="proof":
+        raw=result.stdout.strip().split('"payload":',1)[1][:-1].encode()
+        assert hashlib.sha256(raw).hexdigest()==obj["digest"]
+        assert obj["signed"] is False and obj["persisted"] is False
+print("16 CLI smoke scenarios passed")

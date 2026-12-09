@@ -3,6 +3,7 @@ use std::io::{self, Read};
 pub mod admin;
 pub mod diagnostics;
 pub mod evidence;
+pub mod readiness;
 
 pub const SCHEMA: u32 = 1;
 pub const MAX_INPUT: u64 = 65_536;
@@ -117,6 +118,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.preflight.check",
+        command: "preflight check",
+    },
+    Capability {
+        id: "server.proof.capture",
+        command: "proof capture",
+    },
     Capability {
         id: "server.logs.inspect",
         command: "logs inspect",

@@ -30,3 +30,5 @@ Development candidate: Pulse health evidence with PSI, load and swap; NetScope c
 Development candidate: StorageCore root filesystem capacity and ServiceFlow aggregate service-unit inspection, with no mutation. See STORAGE-SERVICE.md.
 
 Development candidate: LogStream priority counts and InfraSense typed sequential cross-module evidence. No root cause or complete journal coverage claim.
+
+Development candidate: Preflight conservative readiness classifications and ProofOps unsigned SHA-256 integrity receipts. Neither authorizes action.
