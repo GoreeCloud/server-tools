@@ -70,3 +70,5 @@ TaskEngine scheduler preview: one local recurring diagnostic rule, atomic rule/j
 TaskEngine: two independent schedules, oldest due selection, selective stop, capacity and non-overwriting exact local checkpoint.
 
 QueueGuard: digest-bound terminal queue archive, sealed state and explicit one-child successor; no deletion or automatic activation.
+
+QueueGuard: explicit forward lineage audit and digest-bound recovery of safe empty successor prefixes.

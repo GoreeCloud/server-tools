@@ -658,6 +658,159 @@ mod linux {
         }
     }
 
+    const PREDECESSOR_HEADER: &str = "gc-server-predecessor-v1\n";
+    const MAX_CHAIN: usize = 16;
+    fn marker(d: &str) -> String {
+        format!("{PREDECESSOR_HEADER}{d}\n")
+    }
+    fn open_successor(q: &Queue) -> R<Queue> {
+        let fd = openat(
+            &q.dir,
+            SUCCESSOR,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| "successor_unavailable")?;
+        let dir = File::from(fd);
+        let m = dir.metadata().map_err(|_| "successor_unavailable")?;
+        if !m.is_dir() || m.uid() != q.uid || m.mode() & 0o7777 != 0o700 {
+            return Err("unsafe_successor_directory");
+        }
+        flock(&dir, FlockOperation::NonBlockingLockExclusive)
+            .map_err(|_| "successor_busy_or_lock_failed")?;
+        Ok(Queue { dir, uid: q.uid })
+    }
+    fn verify_marker(child: &Queue, d: &str) -> R<()> {
+        if read_named(child, "predecessor.v1")? != marker(d) {
+            return Err("predecessor_digest_mismatch");
+        }
+        Ok(())
+    }
+    fn child_entries(child: &Queue) -> R<(bool, bool)> {
+        let mut has_marker = false;
+        let mut has_queue = false;
+        for e in Dir::read_from(&child.dir).map_err(|_| "successor_unavailable")? {
+            let e = e.map_err(|_| "successor_unavailable")?;
+            match e.file_name().to_bytes() {
+                b"." | b".." => {}
+                b"predecessor.v1" => has_marker = true,
+                b"queue.v1" => has_queue = true,
+                _ => return Err("successor_recovery_extra_entries"),
+            }
+        }
+        Ok((has_marker, has_queue))
+    }
+    fn recover_successor(q: &Queue, raw: &str, expected: &str) -> R<String> {
+        let (d, _) = verify_sealed(q, raw)?;
+        if d != expected {
+            return Err("queue_expected_digest_mismatch");
+        }
+        if q.present("queue.next")? {
+            return Err("queue_stage_exists_or_unavailable");
+        }
+        let child = open_successor(q)?;
+        let (has_marker, has_queue) = child_entries(&child)?;
+        // Only resume an unambiguous prefix created by successor; never adopt an
+        // unmarked queue or modify a nonempty queue or a malformed marker.
+        if !has_marker && has_queue {
+            return Err("successor_unmarked_queue");
+        }
+        if has_marker {
+            verify_marker(&child, &d)?;
+        }
+        if has_queue && read_named(&child, "queue.v1")? != HEADER {
+            return Err("successor_not_empty");
+        }
+        if !has_marker {
+            write_new(&child, "predecessor.v1", &marker(&d))?;
+        }
+        // Sync the marker even when resuming after a previous interruption.
+        child
+            .open_file("predecessor.v1")?
+            .sync_all()
+            .map_err(|_| "successor_creation_uncertain")?;
+        child
+            .dir
+            .sync_all()
+            .map_err(|_| "successor_creation_uncertain")?;
+        if !has_queue {
+            write_new(&child, "queue.v1", HEADER)?;
+        }
+        child
+            .open_file("queue.v1")?
+            .sync_all()
+            .and_then(|_| child.dir.sync_all())
+            .and_then(|_| q.dir.sync_all())
+            .map_err(|_| "successor_creation_uncertain")?;
+        verify_marker(&child, &d)?;
+        if read_named(&child, "queue.v1")? != HEADER {
+            return Err("successor_creation_uncertain");
+        }
+        Ok(format!(
+            r#"{{"schema":1,"state":"successor_empty_verified","predecessor_sha256":"{d}","marker_created":{},"queue_created":{},"activation_automatic":false,"history_deleted":false}}"#,
+            !has_marker, !has_queue
+        ))
+    }
+    fn lineage(q: Queue) -> R<String> {
+        let mut chain = Vec::new();
+        let mut current = q;
+        let mut ancestors = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let has_marker = current.present("predecessor.v1")?;
+        for depth in 0..MAX_CHAIN {
+            let m = current.dir.metadata().map_err(|_| "queue_unavailable")?;
+            if !seen.insert((m.dev(), m.ino())) {
+                return Err("lineage_directory_cycle");
+            }
+            if current.present("queue.next")? {
+                return Err("lineage_uncommitted_stage");
+            }
+            let raw = read_named(&current, "queue.v1")?;
+            if raw.starts_with(SEALED_HEADER) {
+                let (d, jobs) = verify_sealed(&current, &raw)?;
+                let next = current.present(SUCCESSOR)?;
+                chain.push(format!(r#"{{"depth":{depth},"state":"sealed","jobs":{},"sha256":"{d}","successor_entry_present":{next}}}"#,jobs.len()));
+                if !next {
+                    return Ok(lineage_report(&chain, "sealed_tip", has_marker));
+                }
+                if depth + 1 == MAX_CHAIN {
+                    return Err("lineage_depth_limit");
+                }
+                let child = open_successor(&current)?;
+                verify_marker(&child, &d)?;
+                // Retain all ancestor locks through the complete observation.
+                ancestors.push(current);
+                current = child;
+            } else {
+                let (jobs, rules) = decode_state(&raw)?;
+                if encode_state(&jobs, &rules) != raw {
+                    return Err("noncanonical_queue");
+                }
+                if current.present(SUCCESSOR)? {
+                    return Err("active_queue_has_successor");
+                }
+                if current.present(ARCHIVE)? {
+                    return Err("lineage_unfinished_seal");
+                }
+                chain.push(format!(
+                    r#"{{"depth":{depth},"state":"active","jobs":{},"schedules":{}}}"#,
+                    jobs.len(),
+                    rules.len()
+                ));
+                return Ok(lineage_report(&chain, "active_tip", has_marker));
+            }
+        }
+        Err("lineage_depth_limit")
+    }
+    fn lineage_report(chain: &[String], state: &str, has_marker: bool) -> String {
+        format!(
+            r#"{{"schema":1,"state":"{state}","generations":{},"verified_links":{},"chain":[{}],"start_predecessor_marker_present":{has_marker},"start_predecessor_verified":false,"authenticated":false,"rollback_detection_supported":false,"backup_recovery_verified":false,"history_deleted":false}}"#,
+            chain.len(),
+            chain.len() - 1,
+            chain.join(",")
+        )
+    }
+
     fn id(s: &str) -> R<u64> {
         let n = s.parse::<u64>().map_err(|_| "invalid_task_id")?;
         if n == 0 || n > MAX as u64 || n.to_string() != s {
@@ -680,8 +833,8 @@ mod linux {
                 | "schedule-stop" | "capacity" | "checkpoint",
                 [],
             ) => {}
-            ("rollover-plan" | "archive-inspect", []) => {}
-            ("seal" | "successor", [expected]) => validate_digest(expected)?,
+            ("rollover-plan" | "archive-inspect" | "lineage", []) => {}
+            ("seal" | "successor" | "successor-recover", [expected]) => validate_digest(expected)?,
             ("schedule-stop", [kind]) => {
                 Kind::parse(kind)?;
             }
@@ -698,6 +851,9 @@ mod linux {
             _ => return Err("invalid_task_arguments"),
         }
         let q = Queue::lock(Path::new(path))?;
+        if action == "lineage" {
+            return lineage(q);
+        }
         if action == "init" && q.present("queue.v1")? {
             let raw = read_named(&q, "queue.v1")?;
             if raw.starts_with(SEALED_HEADER) {
@@ -709,6 +865,9 @@ mod linux {
             return Ok(r#"{"schema":1,"initialized":true}"#.into());
         }
         let raw = read_named(&q, "queue.v1")?;
+        if action == "successor-recover" {
+            return recover_successor(&q, &raw, extra[0]);
+        }
         if matches!(
             action,
             "rollover-plan" | "seal" | "archive-inspect" | "successor"

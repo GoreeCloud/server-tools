@@ -98,3 +98,7 @@ Support independent recurring rules and explicit private queue checkpoint withou
 ## Non-destructive queue rollover preview
 
 Add terminal queue planning, verified archive, sealing and successor creation.
+
+## QueueGuard lineage and recovery
+
+Add bounded explicit lineage verification and non-overwriting interrupted successor recovery.
