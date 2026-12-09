@@ -24,7 +24,7 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 34
+        assert len(data["capabilities"]) == 36
         assert sum(c["risk"] == "local_policy_write" for c in data["capabilities"]) == 5
         assert sum(c["risk"] == "local_history_write" for c in data["capabilities"]) == 3
         assert sum(c["risk"] == "local_queue_write" for c in data["capabilities"]) == 5
@@ -74,4 +74,12 @@ for args in [("preflight","check"),("proof","capture")]:
         raw=result.stdout.strip().split('"payload":',1)[1][:-1].encode()
         assert hashlib.sha256(raw).hexdigest()==obj["digest"]
         assert obj["signed"] is False and obj["persisted"] is False
-print("16 CLI smoke scenarios passed")
+plan=subprocess.run([binary,"repair","plan"],capture_output=True,text=True,timeout=20)
+assert plan.returncode==0
+obj=json.loads(plan.stdout)
+raw=plan.stdout.strip().split('"payload":',1)[1][:-1].encode()
+assert hashlib.sha256(raw).hexdigest()==obj["digest"]
+assert obj["payload"]["execution_authorized"] is False
+assert obj["payload"]["execution_supported"] is False
+assert run("repair","execute").returncode==2
+print("18 CLI smoke scenarios passed")

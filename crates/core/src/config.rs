@@ -124,6 +124,32 @@ mod linux {
     fn checked_baseline(q: &PrivateDir) -> R<Policy> {
         verify_checkpoint(&read(q, "checkpoint.v1")?)
     }
+
+    // Read-only re-verification of the exact supported recovery scope.
+    pub fn recovery_verify(path: &str) -> R<String> {
+        let q = PrivateDir::lock(Path::new(path))?;
+        let baseline = checked_baseline(&q)?;
+        let current = checked_current(&q)?;
+        let copy = q.path.join("restored.policy");
+        let state = match fs::symlink_metadata(&copy) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "not_created",
+            Ok(_) => {
+                let restored = Policy::parse(&read(&q, "restored.policy")?)?;
+                if restored != baseline {
+                    return Err("restored_copy_mismatch");
+                }
+                "verified"
+            }
+            Err(_) => return Err("restored_copy_unavailable"),
+        };
+        Ok(format!(
+            r#"{{"schema":1,"scope":"local_storage_policy_only","checkpoint_verified":true,"recovery_copy_state":"{state}","policy_drift_observed":{},"baseline_sha256":"{}","current_sha256":"{}","backup_integration_verified":false,"host_recovery_verified":false,"authenticated":false,"execution_authorized":false}}"#,
+            baseline != current,
+            baseline.digest()?,
+            current.digest()?
+        ))
+    }
+
     pub fn execute(args: &[&str]) -> R<String> {
         let (action, path, extra) = match args {
             [a, p, rest @ ..] => (*a, *p, rest),
@@ -322,7 +348,11 @@ mod linux {
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::execute;
+pub use linux::{execute, recovery_verify};
+#[cfg(not(target_os = "linux"))]
+pub fn recovery_verify(_: &str) -> Result<String, &'static str> {
+    Err("unsupported_platform")
+}
 #[cfg(not(target_os = "linux"))]
 pub fn execute(_: &[&str]) -> Result<String, &'static str> {
     Err("unsupported_platform")

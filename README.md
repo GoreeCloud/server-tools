@@ -24,3 +24,5 @@ See [TimeTrace](docs/TIMETRACE.md) for private historical snapshots and digest v
 See [DriftSense and ResourceIQ](docs/DRIFT-RESOURCEIQ.md) for resource-shape evidence and conditional capacity scenarios.
 
 See [ConfigGuard and RestorePoint](docs/CONFIGGUARD-RESTOREPOINT.md) for private storage-policy drift and verified recovery copies.
+
+See [RecoveryCore and SelfHeal](docs/RECOVERY-SELFHEAL.md) for scoped recovery verification and advisory repair plans.

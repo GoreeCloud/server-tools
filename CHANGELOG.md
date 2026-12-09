@@ -38,3 +38,7 @@ Add read-only historical shape assessment and guarded capacity estimates.
 ## ConfigGuard and RestorePoint development candidate
 
 Add scoped storage policy management, verified checkpoint and recovery copy.
+
+## RecoveryCore and SelfHeal development candidate
+
+Add local recovery verification and evidence-backed advisory plans.
