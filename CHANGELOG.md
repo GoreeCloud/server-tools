@@ -14,3 +14,7 @@ Add health check and network inspect, provisional threshold semantics and missin
 ## StorageCore and ServiceFlow development candidate
 
 Add bounded fixed-command adapters, capacity assessment and privacy-minimized service state counts.
+
+## LogStream and InfraSense development candidate
+
+Add bounded journal priority sampling and typed cross-module diagnostic aggregation.

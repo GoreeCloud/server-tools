@@ -2,6 +2,7 @@
 use std::io::{self, Read};
 pub mod admin;
 pub mod diagnostics;
+pub mod evidence;
 
 pub const SCHEMA: u32 = 1;
 pub const MAX_INPUT: u64 = 65_536;
@@ -116,6 +117,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.logs.inspect",
+        command: "logs inspect",
+    },
+    Capability {
+        id: "server.diagnose",
+        command: "diagnose",
+    },
     Capability {
         id: "server.storage.inspect",
         command: "storage inspect",
