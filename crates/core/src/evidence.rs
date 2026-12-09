@@ -71,18 +71,7 @@ impl Journal {
     }
 }
 pub fn journal() -> Option<Journal> {
-    parse(&admin::fixed_command(
-        "/usr/bin/journalctl",
-        &[
-            "--system",
-            "--no-pager",
-            "--quiet",
-            "--since=-1h",
-            "--lines=100",
-            "--output=export",
-            "--output-fields=PRIORITY",
-        ],
-    )?)
+    parse(&admin::fixed_command(admin::Adapter::Journal)?)
 }
 fn overall(health: &str, storage: &str, service: &str, logs: &str, net: bool) -> &'static str {
     if health == "critical" || storage == "critical" || service == "failed_units_present" {

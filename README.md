@@ -30,3 +30,5 @@ See [RecoveryCore and SelfHeal](docs/RECOVERY-SELFHEAL.md) for scoped recovery v
 See [EndpointWatch and CrossEngine](docs/ENDPOINT-CROSSENGINE.md) for explicit loopback probes and integration discovery.
 
 See [SecureOps](docs/SECUREOPS.md) for selected local kernel-control assessment.
+
+See [ContainerOps and UpdateFlow](docs/CONTAINER-UPDATE.md) for current cgroup and offline package-state diagnostics.

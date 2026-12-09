@@ -46,3 +46,5 @@ Development candidate: RecoveryCore policy recovery verification and RepairEngin
 Development candidate: EndpointWatch single loopback TCP connectivity and CrossEngine local contract; no external integration or authorization.
 
 Development candidate: SecureOps selected local kernel hardening checks with unknown classification and no remediation. IPv6 loopback test added where available.
+
+Development candidate: ContainerOps current visible cgroup v2 evidence and UpdateFlow offline dpkg state summary; no container lifecycle or package update execution.
