@@ -9,7 +9,7 @@ fn run(args: &[String]) -> (u8, String, bool) {
     match parts.as_slice() {
         [] | ["--help"] | ["-h"] => (0, HELP.into(), false),
         ["--version"] | ["-V"] => (0, format!("gc-server {}",env!("CARGO_PKG_VERSION")),false),
-        ["status"] => (0, format!(r#"{{"schema":{},"version":"{}","mode":"standalone_preview","os":"{}","arch":"{}","agent":"not_implemented","mesh":"not_qualified"}}"#, SCHEMA,env!("CARGO_PKG_VERSION"),std::env::consts::OS,std::env::consts::ARCH),false),
+        ["status"] => (0, format!(r#"{{"schema":{},"version":"{}","mode":"standalone_preview","os":"{}","arch":"{}","agent":"local_preview_available_not_checked","mesh":"not_qualified"}}"#, SCHEMA,env!("CARGO_PKG_VERSION"),std::env::consts::OS,std::env::consts::ARCH),false),
         ["capability","list"] => (0,capability_json(),false),
         ["health","check"] => match gc_server_core::diagnostics::health() {
             Some(h) => (0,h.json(),false),
@@ -154,7 +154,7 @@ mod tests {
     fn status_is_not_agent() {
         let (code, msg, _) = run(&["status".into()]);
         assert_eq!(code, 0);
-        assert!(msg.contains("not_implemented"));
+        assert!(msg.contains("local_preview_available_not_checked"));
     }
     #[test]
     fn deny_unimplemented_mutation() {

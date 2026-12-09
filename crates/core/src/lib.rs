@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read};
 pub mod admin;
+pub mod agent;
 pub mod config;
 pub mod containers;
 pub mod cross;
