@@ -54,3 +54,5 @@ See [TaskEngine scheduler](docs/TASK-SCHEDULER.md) for explicit durable recurrin
 See [dual scheduling and retention preparation](docs/TASK-SCHEDULER-V2.md) for two-rule queues and non-overwriting checkpoints.
 
 See [QueueGuard rollover](docs/QUEUE-ROLLOVER.md) for explicit non-destructive terminal queue sealing and successor creation.
+
+See [QueueGuard lineage](docs/QUEUE-LINEAGE.md) for bounded forward audits and safe empty successor recovery.
