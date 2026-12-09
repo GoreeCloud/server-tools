@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read};
+pub mod admin;
 pub mod diagnostics;
 
 pub const SCHEMA: u32 = 1;
@@ -115,6 +116,14 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.storage.inspect",
+        command: "storage inspect",
+    },
+    Capability {
+        id: "server.service.inspect",
+        command: "service inspect",
+    },
     Capability {
         id: "server.health.check",
         command: "health check",

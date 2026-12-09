@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Write};
 use std::process::ExitCode;
-const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
+const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  storage inspect    StorageCore root capacity (JSON)\n  service inspect    ServiceFlow unit counts (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
 
 fn run(args: &[String]) -> (u8, String, bool) {
     use gc_server_core::{capability_json, snapshot, SCHEMA};
@@ -18,6 +18,14 @@ fn run(args: &[String]) -> (u8, String, bool) {
         ["network","inspect"] => match gc_server_core::diagnostics::network() {
             Some(n) => (0,n.json(),false),
             None => (1,r#"{"schema":1,"error":"network_unavailable"}"#.into(),false),
+        },
+        ["storage","inspect"] => match gc_server_core::admin::storage() {
+            Some(s) => (0,s.json(),false),
+            None => (1,r#"{"schema":1,"error":"storage_unavailable"}"#.into(),false),
+        },
+        ["service","inspect"] => match gc_server_core::admin::services() {
+            Some(s) => (0,s.json(),false),
+            None => (1,r#"{"schema":1,"error":"service_unavailable"}"#.into(),false),
         },
         ["doctor"] => match snapshot() {
             Ok(_) => (0,r#"{"schema":1,"snapshot_ready":true,"scope":"local_kernel_view","agent_ready":false}"#.into(),false),
