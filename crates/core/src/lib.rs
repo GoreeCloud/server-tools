@@ -135,6 +135,22 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.task.rollover-plan",
+        command: "task rollover-plan",
+    },
+    Capability {
+        id: "server.task.seal",
+        command: "task seal",
+    },
+    Capability {
+        id: "server.task.archive-inspect",
+        command: "task archive-inspect",
+    },
+    Capability {
+        id: "server.task.successor",
+        command: "task successor",
+    },
+    Capability {
         id: "server.task.capacity",
         command: "task capacity",
     },
@@ -385,7 +401,7 @@ pub const CAPABILITIES: &[Capability] = &[
 ];
 
 pub fn capability_json() -> String {
-    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && !matches!(c.id,"server.task.list"|"server.task.schedule-status"|"server.task.capacity") {"local_queue_write"} else if matches!(c.id,"server.history.init"|"server.history.capture"|"server.history.recover") {"local_history_write"} else if matches!(c.id,"server.config.init"|"server.config.checkpoint"|"server.config.set"|"server.config.recover"|"server.config.restore-copy") {"local_policy_write"} else if c.id=="server.endpoint.check" {"local_connectivity_probe"} else if matches!(c.id,"server.fleet.init"|"server.fleet.stage"|"server.fleet.retire") {"local_fleet_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
+    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && !matches!(c.id,"server.task.list"|"server.task.schedule-status"|"server.task.capacity"|"server.task.rollover-plan"|"server.task.archive-inspect") {"local_queue_write"} else if matches!(c.id,"server.history.init"|"server.history.capture"|"server.history.recover") {"local_history_write"} else if matches!(c.id,"server.config.init"|"server.config.checkpoint"|"server.config.set"|"server.config.recover"|"server.config.restore-copy") {"local_policy_write"} else if c.id=="server.endpoint.check" {"local_connectivity_probe"} else if matches!(c.id,"server.fleet.init"|"server.fleet.stage"|"server.fleet.retire") {"local_fleet_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
     format!(r#"{{"schema":{},"capabilities":[{}]}}"#, SCHEMA, values)
 }
 
