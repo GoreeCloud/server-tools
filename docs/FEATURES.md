@@ -54,3 +54,5 @@ Development candidate: DataOps selected offline SQLite header checks and Fleet u
 Development candidate: native memory, scheduler and socket summaries plus replacement coverage discovery.
 
 Development candidate: native interval CPU and block-row I/O samples and privacy-minimized mount summary.
+
+Development candidate: native root filesystem capacity, legacy df adapter retained for existing workflows.

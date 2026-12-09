@@ -66,3 +66,7 @@ Add three native diagnostic alternatives and a machine-readable replacement matr
 ## Native sampling development candidate
 
 Add interval CPU/block counters and mount summary.
+
+## Native filesystem capacity development candidate
+
+Add fixed-root statvfs preview with pinned rustix and checked arithmetic.
