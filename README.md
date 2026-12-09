@@ -44,3 +44,5 @@ See [native filesystem capacity](docs/NATIVE-FILESYSTEM.md) for the selected df 
 See [native process inventory](docs/NATIVE-PROCESSES.md) for selected ps-style aggregate diagnostics.
 
 See [private state hardening](docs/PRIVATE-STATE.md) for descriptor-anchored persistence and trust boundaries.
+
+See [local agent preview](docs/LOCAL-AGENT.md) for gc-serverd bounded foreground IPC.

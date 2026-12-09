@@ -78,3 +78,7 @@ Add bounded descriptor-relative process state aggregation.
 ## Descriptor-anchored private state
 
 Harden five local state consumers; native directory locking and checked inode access.
+
+## Bounded local agent preview
+
+Add gc-serverd with exact request allowlist, same-UID peer checks and finite connection budget.
