@@ -498,6 +498,166 @@ mod linux {
             Ok(true)
         }
     }
+    const SEALED_HEADER: &str = "gc-server-task-sealed-v1\n";
+    const ARCHIVE: &str = "queue.archive.v1";
+    const SUCCESSOR: &str = "next-queue";
+    fn digest(raw: &str) -> R<String> {
+        crate::readiness::queue_sha256(raw.as_bytes()).ok_or("queue_digest_unavailable")
+    }
+    fn validate_digest(s: &str) -> R<()> {
+        if s.len() != 64
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("invalid_queue_digest");
+        }
+        Ok(())
+    }
+    fn terminal(raw: &str) -> R<Vec<Job>> {
+        let (jobs, rules) = decode_state(raw)?;
+        if encode_state(&jobs, &rules) != raw {
+            return Err("noncanonical_queue");
+        }
+        if !rules.is_empty() {
+            return Err("stop_schedules_before_rollover");
+        }
+        if jobs.is_empty() {
+            return Err("empty_queue");
+        }
+        if jobs
+            .iter()
+            .any(|j| matches!(j.state, State::Queued | State::Running))
+        {
+            return Err("pending_jobs");
+        }
+        Ok(jobs)
+    }
+    fn read_named(q: &Queue, name: &str) -> R<String> {
+        bounded_read(q.open_file(name)?).map_err(|_| "invalid_queue_data")
+    }
+    fn write_new(q: &Queue, name: &str, raw: &str) -> R<()> {
+        let mut f = q.create(name)?;
+        f.write_all(raw.as_bytes())
+            .and_then(|_| f.sync_all())
+            .and_then(|_| q.dir.sync_all())
+            .map_err(|_| "rollover_write_uncertain")?;
+        if read_named(q, name)? != raw {
+            return Err("rollover_readback_failed");
+        }
+        Ok(())
+    }
+    fn verify_sealed(q: &Queue, raw: &str) -> R<(String, Vec<Job>)> {
+        let (d, payload) = raw
+            .strip_prefix(SEALED_HEADER)
+            .ok_or("queue_not_sealed")?
+            .split_once('\n')
+            .ok_or("invalid_sealed_queue")?;
+        validate_digest(d).map_err(|_| "invalid_sealed_queue")?;
+        let jobs = terminal(payload)?;
+        if digest(payload)? != d || read_named(q, ARCHIVE)? != payload {
+            return Err("queue_archive_mismatch");
+        }
+        Ok((d.into(), jobs))
+    }
+    fn archive_report(q: &Queue, raw: &str) -> R<String> {
+        let (d, jobs) = verify_sealed(q, raw)?;
+        let successor = q.present(SUCCESSOR)?;
+        Ok(format!(
+            r#"{{"schema":1,"state":"sealed","sha256":"{d}","jobs":[{}],"successor_entry_present":{successor},"successor_verified":false,"authenticated":false,"backup_recovery_verified":false,"history_deleted":false}}"#,
+            jobs.iter().map(Job::json).collect::<Vec<_>>().join(",")
+        ))
+    }
+    fn rollover(q: &Queue, action: &str, extra: &[&str], raw: &str) -> R<String> {
+        match action {
+            "archive-inspect" => archive_report(q, raw),
+            "rollover-plan" | "seal" => {
+                let jobs = terminal(raw)?;
+                if q.present("queue.next")? {
+                    return Err("queue_stage_exists_or_unavailable");
+                }
+                if q.present(SUCCESSOR)? {
+                    return Err("successor_entry_exists");
+                }
+                let d = digest(raw)?;
+                if q.present(ARCHIVE)? && read_named(q, ARCHIVE)? != raw {
+                    return Err("queue_archive_mismatch");
+                }
+                if action == "rollover-plan" {
+                    return Ok(format!(
+                        r#"{{"schema":1,"state":"eligible_for_explicit_seal","sha256":"{d}","terminal_jobs":{},"execution_authorized":false,"history_deleted":false}}"#,
+                        jobs.len()
+                    ));
+                }
+                if d != extra[0] {
+                    return Err("queue_expected_digest_mismatch");
+                }
+                if !q.present(ARCHIVE)? {
+                    write_new(q, ARCHIVE, raw)?;
+                }
+                if read_named(q, ARCHIVE)? != raw || read_named(q, "queue.v1")? != raw {
+                    return Err("queue_archive_mismatch");
+                }
+                // Sync even a matching archive reused after an interrupted seal.
+                q.open_file(ARCHIVE)?
+                    .sync_all()
+                    .and_then(|_| q.dir.sync_all())
+                    .map_err(|_| "rollover_write_uncertain")?;
+                let sealed = format!("{SEALED_HEADER}{d}\n{raw}");
+                write_new(q, "queue.next", &sealed)?;
+                q.replace("queue.next", "queue.v1")?;
+                q.dir.sync_all().map_err(|_| "queue_commit_uncertain")?;
+                archive_report(q, &read_named(q, "queue.v1")?)
+            }
+            "successor" => {
+                let (d, _) = verify_sealed(q, raw)?;
+                if d != extra[0] {
+                    return Err("queue_expected_digest_mismatch");
+                }
+                if q.present("queue.next")? {
+                    return Err("queue_stage_exists_or_unavailable");
+                }
+                if q.present(SUCCESSOR)? {
+                    return Err("successor_entry_exists");
+                }
+                rustix::fs::mkdirat(&q.dir, SUCCESSOR, Mode::RWXU)
+                    .map_err(|_| "successor_create_failed")?;
+                let fd = openat(
+                    &q.dir,
+                    SUCCESSOR,
+                    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )
+                .map_err(|_| "successor_creation_uncertain")?;
+                let dir = File::from(fd);
+                let meta = dir.metadata().map_err(|_| "successor_creation_uncertain")?;
+                if meta.uid() != q.uid || meta.mode() & 0o7777 != 0o700 {
+                    return Err("successor_creation_uncertain");
+                }
+                flock(&dir, FlockOperation::NonBlockingLockExclusive)
+                    .map_err(|_| "successor_creation_uncertain")?;
+                let child = Queue { dir, uid: q.uid };
+                if !child.empty()? {
+                    return Err("successor_creation_uncertain");
+                }
+                // Marker precedes queue creation; partial successor is never automatically replayed.
+                write_new(
+                    &child,
+                    "predecessor.v1",
+                    &format!("gc-server-predecessor-v1\n{d}\n"),
+                )?;
+                write_new(&child, "queue.v1", HEADER)?;
+                q.dir
+                    .sync_all()
+                    .map_err(|_| "successor_creation_uncertain")?;
+                Ok(format!(
+                    r#"{{"schema":1,"state":"successor_created","relative_directory":"{SUCCESSOR}","predecessor_sha256":"{d}","capacity":{MAX},"jobs":0,"schedules":0,"activation_automatic":false,"history_deleted":false}}"#
+                ))
+            }
+            _ => Err("invalid_task_arguments"),
+        }
+    }
+
     fn id(s: &str) -> R<u64> {
         let n = s.parse::<u64>().map_err(|_| "invalid_task_id")?;
         if n == 0 || n > MAX as u64 || n.to_string() != s {
@@ -520,6 +680,8 @@ mod linux {
                 | "schedule-stop" | "capacity" | "checkpoint",
                 [],
             ) => {}
+            ("rollover-plan" | "archive-inspect", []) => {}
+            ("seal" | "successor", [expected]) => validate_digest(expected)?,
             ("schedule-stop", [kind]) => {
                 Kind::parse(kind)?;
             }
@@ -536,11 +698,27 @@ mod linux {
             _ => return Err("invalid_task_arguments"),
         }
         let q = Queue::lock(Path::new(path))?;
+        if action == "init" && q.present("queue.v1")? {
+            let raw = read_named(&q, "queue.v1")?;
+            if raw.starts_with(SEALED_HEADER) {
+                return Err("queue_sealed");
+            }
+        }
         if action == "init" {
             q.init()?;
             return Ok(r#"{"schema":1,"initialized":true}"#.into());
         }
-        let (mut jobs, mut rules) = q.load_state()?;
+        let raw = read_named(&q, "queue.v1")?;
+        if matches!(
+            action,
+            "rollover-plan" | "seal" | "archive-inspect" | "successor"
+        ) {
+            return rollover(&q, action, extra, &raw);
+        }
+        if raw.starts_with(SEALED_HEADER) {
+            return Err("queue_sealed");
+        }
+        let (mut jobs, mut rules) = decode_state(&raw)?;
         if action == "capacity" || action == "checkpoint" {
             let raw = bounded_read(q.open_file("queue.v1")?).map_err(|_| "invalid_queue_data")?;
             let (records, active) = decode_state(&raw)?;
@@ -835,6 +1013,43 @@ mod linux {
                 MAX
             ];
             assert_eq!(r.decision(10000, &jobs), Err("queue_capacity"));
+        }
+
+        #[test]
+        fn rollover_only_terminal_canonical() {
+            assert!(terminal(HEADER).is_err());
+            assert_eq!(
+                terminal("gc-server-task-queue-v1\n1\tsnapshot\tqueued\tnone\n").unwrap_err(),
+                "pending_jobs"
+            );
+            assert_eq!(
+                terminal("gc-server-task-queue-v1\n01\tsnapshot\tcancelled\tnone\n").unwrap_err(),
+                "noncanonical_queue"
+            );
+            let j = terminal("gc-server-task-queue-v1\n1\tsnapshot\tcancelled\tnone\n").unwrap();
+            assert_eq!(j.len(), 1);
+            let rule = Schedule::new(Kind::Snapshot, 60, 100).unwrap();
+            assert_eq!(
+                terminal(&encode_state(&j, &[rule])).unwrap_err(),
+                "stop_schedules_before_rollover"
+            );
+        }
+        #[test]
+        fn rollover_digest_full_queue() {
+            let jobs = (1..=128)
+                .map(|id| Job {
+                    id,
+                    kind: Kind::Diagnose,
+                    state: State::Completed,
+                    outcome: "no_flagged_findings",
+                })
+                .collect::<Vec<_>>();
+            let raw = encode(&jobs);
+            assert!(raw.len() > 4096 && raw.len() <= 8192);
+            assert_eq!(terminal(&raw).unwrap().len(), 128);
+            assert_eq!(digest(&raw).unwrap().len(), 64);
+            assert!(validate_digest(&"0".repeat(64)).is_ok());
+            assert!(validate_digest(&"A".repeat(64)).is_err());
         }
 
         #[test]

@@ -24,7 +24,13 @@ pub fn preflight() -> Option<String> {
     Some(preflight_payload(&a, now))
 }
 pub(crate) fn sha256(data: &[u8]) -> Option<String> {
-    if !cfg!(target_os = "linux") || data.len() > 4096 {
+    bounded_sha256(data, 4096)
+}
+pub(crate) fn queue_sha256(data: &[u8]) -> Option<String> {
+    bounded_sha256(data, 8192)
+}
+fn bounded_sha256(data: &[u8], limit: usize) -> Option<String> {
+    if !cfg!(target_os = "linux") || data.len() > limit {
         return None;
     }
     let mut c = Command::new("/usr/bin/timeout")

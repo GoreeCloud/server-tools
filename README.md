@@ -52,3 +52,5 @@ See [native network rate](docs/NETWORK-RATE.md) for scoped transfer-rate diagnos
 See [TaskEngine scheduler](docs/TASK-SCHEDULER.md) for explicit durable recurring-rule ticks.
 
 See [dual scheduling and retention preparation](docs/TASK-SCHEDULER-V2.md) for two-rule queues and non-overwriting checkpoints.
+
+See [QueueGuard rollover](docs/QUEUE-ROLLOVER.md) for explicit non-destructive terminal queue sealing and successor creation.

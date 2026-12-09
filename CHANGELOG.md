@@ -94,3 +94,7 @@ Add explicit durable recurring rule and coalesced enqueue with existing private 
 ## Dual-rule scheduling and retention preparation
 
 Support independent recurring rules and explicit private queue checkpoint without deleting jobs.
+
+## Non-destructive queue rollover preview
+
+Add terminal queue planning, verified archive, sealing and successor creation.
