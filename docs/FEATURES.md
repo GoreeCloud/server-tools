@@ -50,3 +50,5 @@ Development candidate: SecureOps selected local kernel hardening checks with unk
 Development candidate: ContainerOps current visible cgroup v2 evidence and UpdateFlow offline dpkg state summary; no container lifecycle or package update execution.
 
 Development candidate: DataOps selected offline SQLite header checks and Fleet unverified candidate slots with local retirement; no actual enrollment or database integrity claim.
+
+Development candidate: native memory, scheduler and socket summaries plus replacement coverage discovery.

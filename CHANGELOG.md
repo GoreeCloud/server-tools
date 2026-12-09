@@ -58,3 +58,7 @@ Add scoped cgroup and package evidence; close fixed command adapter allowlist.
 ## DataOps and Fleet development candidate
 
 Add selected offline database-copy checks and private candidate inventory.
+
+## Native server utility replacements development candidate
+
+Add three native diagnostic alternatives and a machine-readable replacement matrix.
