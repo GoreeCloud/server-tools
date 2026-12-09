@@ -12,3 +12,5 @@ See [native foundation](docs/FOUNDATION.md) for commands, limitations and tests.
 See [Pulse and NetScope](docs/PULSE-NETSCOPE.md) for local health assessments and privacy-minimized network counters.
 
 See [StorageCore and ServiceFlow](docs/STORAGE-SERVICE.md) for root capacity and service-manager counts.
+
+See [LogStream and InfraSense](docs/LOGSTREAM-INFRASENSE.md) for bounded journal and evidence reports.

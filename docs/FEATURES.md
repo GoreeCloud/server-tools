@@ -28,3 +28,5 @@ Nine signature features: InfraSense evidence correlation; SelfHeal bounded preau
 Development candidate: Pulse health evidence with PSI, load and swap; NetScope cumulative anonymized interface counters. No monitoring daemon, active network probing or repair. See PULSE-NETSCOPE.md.
 
 Development candidate: StorageCore root filesystem capacity and ServiceFlow aggregate service-unit inspection, with no mutation. See STORAGE-SERVICE.md.
+
+Development candidate: LogStream priority counts and InfraSense typed sequential cross-module evidence. No root cause or complete journal coverage claim.

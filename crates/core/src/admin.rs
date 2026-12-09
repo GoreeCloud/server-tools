@@ -2,7 +2,7 @@
 use crate::bounded_read;
 use std::process::{Command, Stdio};
 
-fn fixed_command(program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn fixed_command(program: &str, args: &[&str]) -> Option<String> {
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -69,7 +69,7 @@ fn storage_parse(text: &str) -> Option<Storage> {
     })
 }
 impl Storage {
-    fn state(&self) -> &'static str {
+    pub(crate) fn state(&self) -> &'static str {
         if self.use_percent >= 95 {
             "critical"
         } else if self.use_percent >= 85 {
@@ -148,8 +148,8 @@ fn services_parse(text: &str) -> Option<Services> {
     Some(r)
 }
 impl Services {
-    pub fn json(&self) -> String {
-        let state = if self.failed > 0 {
+    pub(crate) fn state(&self) -> &'static str {
+        if self.failed > 0 {
             "failed_units_present"
         } else if self.other > 0 {
             "unknown"
@@ -157,7 +157,10 @@ impl Services {
             "transitioning"
         } else {
             "no_failed_units_observed"
-        };
+        }
+    }
+    pub fn json(&self) -> String {
+        let state = self.state();
         format!(
             r#"{{"schema":1,"scope":"loaded_system_service_units","state":"{state}","total":{},"active":{},"inactive":{},"failed":{},"transitioning":{},"other":{},"not_loaded":{},"identity_included":false,"remediation_performed":false}}"#,
             self.total,

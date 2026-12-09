@@ -93,13 +93,13 @@ impl Health {
             / u128::from(self.snapshot.memory_total_kib)) as u64
     }
 
-    pub fn json(&self) -> String {
+    pub(crate) fn state(&self) -> &'static str {
         let bp = self.available_bp();
         let memory = mem_level(bp);
         let levels = self.psi.map(|p| p.map(pressure_level).unwrap_or("unknown"));
         let complete =
             self.load.is_some() && self.swap.is_some() && self.psi.iter().all(Option::is_some);
-        let overall = if memory == "critical" || levels.contains(&"critical") {
+        if memory == "critical" || levels.contains(&"critical") {
             "critical"
         } else if memory == "warning" || levels.contains(&"warning") {
             "warning"
@@ -107,7 +107,15 @@ impl Health {
             "unknown"
         } else {
             "normal"
-        };
+        }
+    }
+    pub fn json(&self) -> String {
+        let bp = self.available_bp();
+        let memory = mem_level(bp);
+        let levels = self.psi.map(|p| p.map(pressure_level).unwrap_or("unknown"));
+        let complete =
+            self.load.is_some() && self.swap.is_some() && self.psi.iter().all(Option::is_some);
+        let overall = self.state();
         let num = |x: Option<u64>| x.map(|v| v.to_string()).unwrap_or_else(|| "null".into());
         let loads = self
             .load

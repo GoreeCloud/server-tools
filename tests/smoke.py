@@ -24,7 +24,7 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 8
+        assert len(data["capabilities"]) == 10
         assert all(c["mesh"] == "not_qualified" and c["risk"] == "read_only" for c in data["capabilities"])
 assert run("--version").returncode == 0
 assert run("--help").returncode == 0
@@ -47,4 +47,16 @@ else:
     assert services.returncode == 1 and d == {"schema":1,"error":"service_unavailable"}
     assert not services.stderr
     print("system manager unavailable: fail-closed path verified")
-print("12 CLI smoke scenarios passed")
+logs = run("logs", "inspect")
+j = json.loads(logs.stdout)
+if logs.returncode == 0:
+    assert j["sampled"] == sum(j["priority_counts"]) <= 100
+    assert j["messages_included"] is False and j["complete_journal_coverage"] is False
+else:
+    assert logs.returncode == 1 and j == {"schema":1,"error":"journal_unavailable"}
+report = subprocess.run([binary, "diagnose"], capture_output=True, text=True, timeout=20)
+assert report.returncode == 0
+d = json.loads(report.stdout)
+assert d["sources_expected"] == 5 and 0 <= d["sources_observed"] <= 5
+assert d["remediation_performed"] is False and d["root_cause_established"] is False
+print("14 CLI smoke scenarios passed")
