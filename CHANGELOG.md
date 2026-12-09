@@ -82,3 +82,7 @@ Harden five local state consumers; native directory locking and checked inode ac
 ## Bounded local agent preview
 
 Add gc-serverd with exact request allowlist, same-UID peer checks and finite connection budget.
+
+## Native network rate
+
+Add bounded non-loopback interval counters and estimated transfer rates.

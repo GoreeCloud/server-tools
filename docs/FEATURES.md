@@ -62,3 +62,5 @@ Development candidate: native privacy-minimized process leader inventory and thr
 Private state hardening: descriptor-relative operations and native flock; formats preserved.
 
 Development preview: gc-serverd bounded foreground local Unix IPC, same nonroot UID and four read-only actions.
+
+Development preview: native non-loopback network interval sampling with per-row reset rejection.

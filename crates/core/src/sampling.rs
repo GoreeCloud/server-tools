@@ -279,3 +279,164 @@ mod tests {
         assert!(mounts(&format!("{M}{M}")).is_none());
     }
 }
+
+type NetRows = BTreeMap<String, [u64; 16]>;
+fn net_rows(s: &str) -> Option<NetRows> {
+    let mut lines = s.lines();
+    let first: Vec<_> = lines.next()?.split('|').map(str::trim).collect();
+    if first != ["Inter-", "Receive", "Transmit"] {
+        return None;
+    }
+    let header: Vec<_> = lines
+        .next()?
+        .split('|')
+        .map(|v| v.split_ascii_whitespace().collect::<Vec<_>>())
+        .collect();
+    if header
+        != [
+            vec!["face"],
+            vec![
+                "bytes",
+                "packets",
+                "errs",
+                "drop",
+                "fifo",
+                "frame",
+                "compressed",
+                "multicast",
+            ],
+            vec![
+                "bytes",
+                "packets",
+                "errs",
+                "drop",
+                "fifo",
+                "colls",
+                "carrier",
+                "compressed",
+            ],
+        ]
+    {
+        return None;
+    }
+    let mut rows = NetRows::new();
+    for line in lines {
+        let (name, values) = line.rsplit_once(':')?;
+        let name = name.trim();
+        if name.is_empty()
+            || name.len() > 255
+            || name
+                .bytes()
+                .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        {
+            return None;
+        }
+        let values: [u64; 16] = numbers(values.split_ascii_whitespace())?.try_into().ok()?;
+        if rows.insert(name.into(), values).is_some() || rows.len() > 1024 {
+            return None;
+        }
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    rows.remove("lo");
+    Some(rows)
+}
+fn net_delta(a: &NetRows, b: &NetRows) -> Option<[u128; 8]> {
+    if a.is_empty() || a.keys().ne(b.keys()) {
+        return None;
+    }
+    let mut delta = [0u128; 8];
+    for (k, v) in a {
+        let next = b.get(k)?;
+        for (i, j) in [0, 1, 2, 3, 8, 9, 10, 11].into_iter().enumerate() {
+            delta[i] += u128::from(next[j].checked_sub(v[j])?);
+        }
+    }
+    Some(delta)
+}
+pub fn network_sample() -> Option<String> {
+    let a = net_rows(&read("/proc/net/dev")?)?;
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+    let b = net_rows(&read("/proc/net/dev")?)?;
+    let elapsed = interval(start)?;
+    let [rx, rp, re, rd, tx, tp, te, td] = net_delta(&a, &b)?;
+    Some(format!(
+        r#"{{"schema":1,"scope":"visible_nonloopback_interface_row_sum","elapsed_ms":{elapsed},"requested_interval_ms":500,"interfaces_observed":{},"rx_bytes_delta":{rx},"tx_bytes_delta":{tx},"rx_packets_delta":{rp},"tx_packets_delta":{tp},"rx_errors_delta":{re},"tx_errors_delta":{te},"rx_drops_delta":{rd},"tx_drops_delta":{td},"rx_bytes_per_second_estimate":{},"tx_bytes_per_second_estimate":{},"layered_interfaces_may_double_count":true,"physical_link_throughput_verified":false,"interface_identity_verified":false,"loopback_excluded":true,"identity_included":false,"external_command_used":false,"traffic_generated":false}}"#,
+        a.len(),
+        rx * 1000 / elapsed,
+        tx * 1000 / elapsed
+    ))
+}
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+    const HEAD:&str="Inter-| Receive | Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n";
+    fn row(name: &str, n: u64) -> String {
+        format!("{name}: {n} {n} {n} {n} 0 0 0 0 {n} {n} {n} {n} 0 0 0 0\n")
+    }
+    fn fixture(name: &str, n: u64) -> NetRows {
+        net_rows(&format!("{HEAD}{}", row(name, n))).unwrap()
+    }
+    #[test]
+    fn deltas() {
+        let a = net_rows(&format!(
+            "{HEAD}{}{}{}",
+            row("a", 1),
+            row("b", 2),
+            row("lo", 100)
+        ))
+        .unwrap();
+        let b = net_rows(&format!(
+            "{HEAD}{}{}{}",
+            row("b", 4),
+            row("a", 2),
+            row("lo", 0)
+        ))
+        .unwrap();
+        assert_eq!(net_delta(&a, &b), Some([3; 8]));
+    }
+    #[test]
+    fn reset_hidden_by_other_interface() {
+        let a = net_rows(&format!("{HEAD}{}{}", row("a", 10), row("b", 2))).unwrap();
+        let b = net_rows(&format!("{HEAD}{}{}", row("a", 1), row("b", 100))).unwrap();
+        assert!(net_delta(&a, &b).is_none());
+    }
+    #[test]
+    fn membership_change() {
+        assert!(net_delta(&fixture("a", 1), &fixture("b", 2)).is_none());
+    }
+    #[test]
+    fn loopback_only() {
+        let a = fixture("lo", 1);
+        assert!(net_delta(&a, &a).is_none());
+    }
+    #[test]
+    fn zero_traffic() {
+        let a = fixture("a", 1);
+        assert_eq!(net_delta(&a, &a), Some([0; 8]));
+    }
+    #[test]
+    fn wide_sum() {
+        let a = net_rows(&format!("{HEAD}{}{}", row("a", 0), row("b", 0))).unwrap();
+        let b = net_rows(&format!(
+            "{HEAD}{}{}",
+            row("a", u64::MAX),
+            row("b", u64::MAX)
+        ))
+        .unwrap();
+        assert_eq!(net_delta(&a, &b), Some([u128::from(u64::MAX) * 2; 8]));
+    }
+    #[test]
+    fn malformed() {
+        for s in [
+            format!("{HEAD}a: 1 2\n"),
+            format!("{HEAD}{}{}", row("a", 1), row("a", 2)),
+            format!("{HEAD}{}", row("a b", 1)),
+            format!("{}{}", HEAD.replace("Receive", "Wrong"), row("a", 1)),
+        ] {
+            assert!(net_rows(&s).is_none());
+        }
+    }
+}
