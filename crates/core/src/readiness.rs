@@ -23,7 +23,7 @@ pub fn preflight() -> Option<String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(preflight_payload(&a, now))
 }
-fn sha256(data: &[u8]) -> Option<String> {
+pub(crate) fn sha256(data: &[u8]) -> Option<String> {
     if !cfg!(target_os = "linux") || data.len() > 4096 {
         return None;
     }

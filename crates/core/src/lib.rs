@@ -3,6 +3,7 @@ use std::io::{self, Read};
 pub mod admin;
 pub mod diagnostics;
 pub mod evidence;
+pub mod history;
 pub mod readiness;
 pub mod tasks;
 
@@ -120,6 +121,30 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.history.init",
+        command: "history init",
+    },
+    Capability {
+        id: "server.history.capture",
+        command: "history capture",
+    },
+    Capability {
+        id: "server.history.list",
+        command: "history list",
+    },
+    Capability {
+        id: "server.history.verify",
+        command: "history verify",
+    },
+    Capability {
+        id: "server.history.compare",
+        command: "history compare",
+    },
+    Capability {
+        id: "server.history.recover",
+        command: "history recover",
+    },
+    Capability {
         id: "server.task.init",
         command: "task init",
     },
@@ -194,7 +219,7 @@ pub const CAPABILITIES: &[Capability] = &[
 ];
 
 pub fn capability_json() -> String {
-    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && c.id!="server.task.list" {"local_queue_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
+    let values = CAPABILITIES.iter().map(|c| format!(r#"{{"id":"{}","command":"{}","risk":"{}","scope":"local","mesh":"not_qualified"}}"#, c.id,c.command,if c.id.starts_with("server.task.") && c.id!="server.task.list" {"local_queue_write"} else if matches!(c.id,"server.history.init"|"server.history.capture"|"server.history.recover") {"local_history_write"} else {"read_only"})).collect::<Vec<_>>().join(",");
     format!(r#"{{"schema":{},"capabilities":[{}]}}"#, SCHEMA, values)
 }
 

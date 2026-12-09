@@ -34,3 +34,5 @@ Development candidate: LogStream priority counts and InfraSense typed sequential
 Development candidate: Preflight conservative readiness classifications and ProofOps unsigned SHA-256 integrity receipts. Neither authorizes action.
 
 Development candidate: TaskEngine explicit local queue, allowlisted jobs, queued cancellation, interrupted-state recovery; no daemon or remote IPC.
+
+Development candidate: TimeTrace bounded private history, per-record unsigned SHA-256, comparative resource deltas; no forecast or trusted provenance.

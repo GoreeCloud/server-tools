@@ -150,13 +150,13 @@ mod linux {
         }
         out
     }
-    struct Queue {
-        path: PathBuf,
-        dir: File,
+    pub(crate) struct Queue {
+        pub(crate) path: PathBuf,
+        pub(crate) dir: File,
         uid: u32,
     }
     impl Queue {
-        fn lock(path: &Path) -> R<Self> {
+        pub(crate) fn lock(path: &Path) -> R<Self> {
             if !path.is_absolute()
                 || path == Path::new("/")
                 || fs::canonicalize(path).ok().as_deref() != Some(path)
@@ -191,7 +191,7 @@ mod linux {
                 uid,
             })
         }
-        fn check_file(&self, p: &Path) -> R<()> {
+        pub(crate) fn check_file(&self, p: &Path) -> R<()> {
             let m = fs::symlink_metadata(p).map_err(|_| "queue_unavailable")?;
             if !m.is_file() || m.uid() != self.uid || m.mode() & 0o7777 != 0o600 || m.nlink() != 1 {
                 return Err("unsafe_queue_file");
@@ -412,6 +412,8 @@ mod linux {
 }
 #[cfg(target_os = "linux")]
 pub use linux::execute;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Queue as PrivateDir;
 #[cfg(not(target_os = "linux"))]
 pub fn execute(_: &[&str]) -> Result<String, &'static str> {
     Err("unsupported_platform")

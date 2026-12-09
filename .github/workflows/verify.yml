@@ -21,3 +21,4 @@ jobs:
       - run: cargo +1.85.0 build --workspace --offline --locked
       - run: python3 tests/smoke.py target/debug/gc-server
       - run: python3 tests/tasks.py target/debug/gc-server
+      - run: python3 tests/history.py target/debug/gc-server
