@@ -62,3 +62,7 @@ Add selected offline database-copy checks and private candidate inventory.
 ## Native server utility replacements development candidate
 
 Add three native diagnostic alternatives and a machine-readable replacement matrix.
+
+## Native sampling development candidate
+
+Add interval CPU/block counters and mount summary.

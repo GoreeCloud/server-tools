@@ -52,3 +52,5 @@ Development candidate: ContainerOps current visible cgroup v2 evidence and Updat
 Development candidate: DataOps selected offline SQLite header checks and Fleet unverified candidate slots with local retirement; no actual enrollment or database integrity claim.
 
 Development candidate: native memory, scheduler and socket summaries plus replacement coverage discovery.
+
+Development candidate: native interval CPU and block-row I/O samples and privacy-minimized mount summary.

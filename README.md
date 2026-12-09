@@ -36,3 +36,5 @@ See [ContainerOps and UpdateFlow](docs/CONTAINER-UPDATE.md) for current cgroup a
 See [DataOps and Fleet](docs/DATA-FLEET.md) for offline database-copy header checks and local candidate inventory.
 
 See [native replacement program](docs/NATIVE-REPLACEMENTS.md) for scoped alternatives and migration gates.
+
+See [native interval sampling](docs/NATIVE-SAMPLING.md) for CPU, block I/O and mount evidence.
