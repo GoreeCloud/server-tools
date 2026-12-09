@@ -20,3 +20,5 @@ See [Preflight and ProofOps](docs/PREFLIGHT-PROOFOPS.md) for readiness and unsig
 See [TaskEngine](docs/TASKENGINE.md) for explicit private local diagnostic queues.
 
 See [TimeTrace](docs/TIMETRACE.md) for private historical snapshots and digest verification.
+
+See [DriftSense and ResourceIQ](docs/DRIFT-RESOURCEIQ.md) for resource-shape evidence and conditional capacity scenarios.
