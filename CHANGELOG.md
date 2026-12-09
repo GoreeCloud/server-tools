@@ -54,3 +54,7 @@ Add selected read-only kernel control assessment and IPv6 loopback fixture cover
 ## ContainerOps and UpdateFlow development candidate
 
 Add scoped cgroup and package evidence; close fixed command adapter allowlist.
+
+## DataOps and Fleet development candidate
+
+Add selected offline database-copy checks and private candidate inventory.
