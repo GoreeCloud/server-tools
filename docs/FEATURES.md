@@ -56,3 +56,5 @@ Development candidate: native memory, scheduler and socket summaries plus replac
 Development candidate: native interval CPU and block-row I/O samples and privacy-minimized mount summary.
 
 Development candidate: native root filesystem capacity, legacy df adapter retained for existing workflows.
+
+Development candidate: native privacy-minimized process leader inventory and thread count summary.

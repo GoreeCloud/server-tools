@@ -12,6 +12,7 @@ pub mod filesystem;
 pub mod fleet;
 pub mod history;
 pub mod native;
+pub mod process_inventory;
 pub mod readiness;
 pub mod repair;
 pub mod sampling;
@@ -132,6 +133,10 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.process.inventory",
+        command: "process inventory",
+    },
     Capability {
         id: "server.storage.native",
         command: "storage native",

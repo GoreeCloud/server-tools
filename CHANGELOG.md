@@ -70,3 +70,7 @@ Add interval CPU/block counters and mount summary.
 ## Native filesystem capacity development candidate
 
 Add fixed-root statvfs preview with pinned rustix and checked arithmetic.
+
+## Native process inventory development candidate
+
+Add bounded descriptor-relative process state aggregation.

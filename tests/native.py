@@ -23,5 +23,5 @@ matrix=run("tool","matrix")
 assert not matrix["drop_in_compatible"] and not matrix["legacy_removal_authorized"]
 registry={c["command"] for c in run("capability","list")["capabilities"]}
 assert all(r["command"] in registry for r in matrix["replacements"])
-assert len(matrix["replacements"])==13
+assert len(matrix["replacements"])==14
 print("Native replacements: no PATH dependency, live memory/counter checks, socket schema and replacement matrix passed")
