@@ -8,6 +8,7 @@ pub mod data;
 pub mod diagnostics;
 pub mod endpoint;
 pub mod evidence;
+pub mod filesystem;
 pub mod fleet;
 pub mod history;
 pub mod native;
@@ -131,6 +132,10 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.storage.native",
+        command: "storage native",
+    },
     Capability {
         id: "server.resource.cpu-sample",
         command: "resource cpu-sample",

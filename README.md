@@ -38,3 +38,5 @@ See [DataOps and Fleet](docs/DATA-FLEET.md) for offline database-copy header che
 See [native replacement program](docs/NATIVE-REPLACEMENTS.md) for scoped alternatives and migration gates.
 
 See [native interval sampling](docs/NATIVE-SAMPLING.md) for CPU, block I/O and mount evidence.
+
+See [native filesystem capacity](docs/NATIVE-FILESYSTEM.md) for the selected df alternative and retained adapter.
