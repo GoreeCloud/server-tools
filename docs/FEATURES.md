@@ -44,3 +44,5 @@ Development candidate: ConfigGuard explicit storage policy compare-and-set, base
 Development candidate: RecoveryCore policy recovery verification and RepairEngine/SelfHeal digest-bound advisory plans; execution unsupported.
 
 Development candidate: EndpointWatch single loopback TCP connectivity and CrossEngine local contract; no external integration or authorization.
+
+Development candidate: SecureOps selected local kernel hardening checks with unknown classification and no remediation. IPv6 loopback test added where available.

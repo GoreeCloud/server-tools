@@ -28,3 +28,5 @@ See [ConfigGuard and RestorePoint](docs/CONFIGGUARD-RESTOREPOINT.md) for private
 See [RecoveryCore and SelfHeal](docs/RECOVERY-SELFHEAL.md) for scoped recovery verification and advisory repair plans.
 
 See [EndpointWatch and CrossEngine](docs/ENDPOINT-CROSSENGINE.md) for explicit loopback probes and integration discovery.
+
+See [SecureOps](docs/SECUREOPS.md) for selected local kernel-control assessment.
