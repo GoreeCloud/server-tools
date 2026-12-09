@@ -26,3 +26,5 @@ See [DriftSense and ResourceIQ](docs/DRIFT-RESOURCEIQ.md) for resource-shape evi
 See [ConfigGuard and RestorePoint](docs/CONFIGGUARD-RESTOREPOINT.md) for private storage-policy drift and verified recovery copies.
 
 See [RecoveryCore and SelfHeal](docs/RECOVERY-SELFHEAL.md) for scoped recovery verification and advisory repair plans.
+
+See [EndpointWatch and CrossEngine](docs/ENDPOINT-CROSSENGINE.md) for explicit loopback probes and integration discovery.

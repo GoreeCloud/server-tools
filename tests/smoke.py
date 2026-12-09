@@ -24,11 +24,12 @@ for args in [("status",), ("doctor",), ("host", "snapshot"), ("capability", "lis
         assert data["counter_kind"] == "cumulative_interface_sum"
         assert data["identity_included"] is False
     if args == ("capability", "list"):
-        assert len(data["capabilities"]) == 36
+        assert len(data["capabilities"]) == 38
+        assert sum(c["risk"] == "local_connectivity_probe" for c in data["capabilities"]) == 1
         assert sum(c["risk"] == "local_policy_write" for c in data["capabilities"]) == 5
         assert sum(c["risk"] == "local_history_write" for c in data["capabilities"]) == 3
         assert sum(c["risk"] == "local_queue_write" for c in data["capabilities"]) == 5
-        assert all(c["mesh"] == "not_qualified" and c["risk"] in {"read_only","local_queue_write","local_history_write","local_policy_write"} for c in data["capabilities"])
+        assert all(c["mesh"] == "not_qualified" and c["risk"] in {"read_only","local_queue_write","local_history_write","local_policy_write","local_connectivity_probe"} for c in data["capabilities"])
 assert run("--version").returncode == 0
 assert run("--help").returncode == 0
 bad = run("service", "restart", "synthetic-secret-marker")
