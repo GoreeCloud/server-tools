@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Write};
 use std::process::ExitCode;
-const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  storage inspect    StorageCore root capacity (JSON)\n  service inspect    ServiceFlow unit counts (JSON)\n  logs inspect       LogStream journal sample (JSON)\n  diagnose           InfraSense evidence report (JSON)\n  preflight check    Maintenance readiness (JSON)\n  proof capture      Unsigned integrity receipt (JSON)\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or mutating commands; no agent is started.";
+const HELP: &str = "GoreeCloud Server Tools — local preview\n\nUsage: gc-server <command>\n  status             Local software status (JSON)\n  doctor             Check local snapshot prerequisites (JSON)\n  host snapshot      Bounded kernel resource snapshot (JSON)\n  health check       Pulse resource assessment (JSON)\n  network inspect    NetScope aggregate counters (JSON)\n  storage inspect    StorageCore root capacity (JSON)\n  service inspect    ServiceFlow unit counts (JSON)\n  logs inspect       LogStream journal sample (JSON)\n  diagnose           InfraSense evidence report (JSON)\n  preflight check    Maintenance readiness (JSON)\n  proof capture      Unsigned integrity receipt (JSON)\n  task init DIR      Initialize empty private queue\n  task list DIR      List durable jobs\n  task submit DIR KIND  Queue snapshot or diagnose\n  task cancel DIR ID    Cancel queued job\n  task run-next DIR     Run one allowlisted diagnostic\n  task recover DIR      Mark abandoned work interrupted\n  capability list    Available local capability contracts (JSON)\n  --help             Show help\n  --version          Show version\n\nNo remote or host-mutating commands; task commands write only explicit private queue state. No agent is started.";
 
 fn run(args: &[String]) -> (u8, String, bool) {
     use gc_server_core::{capability_json, snapshot, SCHEMA};
@@ -39,6 +39,10 @@ fn run(args: &[String]) -> (u8, String, bool) {
         ["proof","capture"] => match gc_server_core::readiness::receipt() {
             Some(p) => (0,p,false),
             None => (1,r#"{"schema":1,"error":"proof_unavailable"}"#.into(),false),
+        },
+        ["task", rest @ ..] => match gc_server_core::tasks::execute(rest) {
+            Ok(value) => (0,value,false),
+            Err(e) => (if matches!(e,"invalid_task_arguments"|"invalid_task_kind"|"invalid_task_id"){2}else{1},format!(r#"{{"schema":1,"error":"{e}"}}"#),false),
         },
         ["doctor"] => match snapshot() {
             Ok(_) => (0,r#"{"schema":1,"snapshot_ready":true,"scope":"local_kernel_view","agent_ready":false}"#.into(),false),

@@ -32,3 +32,5 @@ Development candidate: StorageCore root filesystem capacity and ServiceFlow aggr
 Development candidate: LogStream priority counts and InfraSense typed sequential cross-module evidence. No root cause or complete journal coverage claim.
 
 Development candidate: Preflight conservative readiness classifications and ProofOps unsigned SHA-256 integrity receipts. Neither authorizes action.
+
+Development candidate: TaskEngine explicit local queue, allowlisted jobs, queued cancellation, interrupted-state recovery; no daemon or remote IPC.

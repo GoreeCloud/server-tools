@@ -16,3 +16,5 @@ See [StorageCore and ServiceFlow](docs/STORAGE-SERVICE.md) for root capacity and
 See [LogStream and InfraSense](docs/LOGSTREAM-INFRASENSE.md) for bounded journal and evidence reports.
 
 See [Preflight and ProofOps](docs/PREFLIGHT-PROOFOPS.md) for readiness and unsigned integrity receipts.
+
+See [TaskEngine](docs/TASKENGINE.md) for explicit private local diagnostic queues.
