@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 import tarfile
@@ -43,15 +44,32 @@ def snapshot(archive,dest):
                 with f.open("xb") as out:
                     out.write(tar.extractfile(m).read())
 
+MAX_BINARY=64*1024*1024
+
+def fingerprint(s):
+    return (s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+def binary_evidence(path):
+    before=path.lstat()
+    require(stat.S_ISREG(before.st_mode) and 64<=before.st_size<=MAX_BINARY,"missing or unsafe binary")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as stream:
+        opened=os.fstat(stream.fileno())
+        require(stat.S_ISREG(opened.st_mode) and fingerprint(opened)==fingerprint(before),"changed binary")
+        header=stream.read(64)
+        require(len(header)==64 and header[:7]==b"\x7fELF\x02\x01\x01" and header[18:20]==b"\x3e\x00","unexpected ELF target")
+        require(header[16:18] in (b"\x02\x00",b"\x03\x00") and header[20:24]==b"\x01\x00\x00\x00" and header[52:54]==b"\x40\x00","unexpected ELF header")
+        h=hashlib.sha256(header)
+        total=len(header)
+        while chunk:=stream.read(min(65536,MAX_BINARY-total+1)):
+            total+=len(chunk)
+            require(total<=MAX_BINARY,"binary size cap")
+            h.update(chunk)
+        require(total==opened.st_size and fingerprint(os.fstat(stream.fileno()))==fingerprint(opened) and fingerprint(path.lstat())==fingerprint(before),"changed binary")
+    return {"bytes":total,"sha256":h.hexdigest()}
+
 def binary_manifest(root):
-    result={}
-    for name in BINARIES:
-        p=root/name
-        require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=64*1024*1024,"missing or unsafe binary")
-        data=p.read_bytes()
-        require(data.startswith(b"\x7fELF") and data[4:6]==b"\x02\x01" and data[18:20]==b"\x3e\x00","unexpected ELF target")
-        result[name]={"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}
-    return result
+    return {name:binary_evidence(root/name) for name in BINARIES}
 
 def compare(a,b):
     require(a==b,"release binary mismatch")
