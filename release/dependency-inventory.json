@@ -1,0 +1,258 @@
+{
+  "binary_composition_verified": false,
+  "candidate_qualified": false,
+  "cargo_lock_sha256": "98a0428cf41acd05e3a9c9f5fecfd3e359d219d4bba6b405974fe536d46dc319",
+  "license_compliance_qualified": false,
+  "packages": [
+    {
+      "archive_sha256": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "bitflags",
+      "purl": "pkg:cargo/bitflags@2.13.2",
+      "verified_source_files": 64,
+      "version": "2.13.2",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "generic-array"
+      ],
+      "name": "block-buffer",
+      "purl": "pkg:cargo/block-buffer@0.10.4",
+      "verified_source_files": 10,
+      "version": "0.10.4",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "cfg-if",
+      "purl": "pkg:cargo/cfg-if@1.0.5",
+      "verified_source_files": 14,
+      "version": "1.0.5",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "libc"
+      ],
+      "name": "cpufeatures",
+      "purl": "pkg:cargo/cpufeatures@0.2.17",
+      "verified_source_files": 16,
+      "version": "0.2.17",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "generic-array",
+        "typenum"
+      ],
+      "name": "crypto-common",
+      "purl": "pkg:cargo/crypto-common@0.1.7",
+      "verified_source_files": 9,
+      "version": "0.1.7",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "block-buffer",
+        "crypto-common"
+      ],
+      "name": "digest",
+      "purl": "pkg:cargo/digest@0.10.7",
+      "verified_source_files": 21,
+      "version": "0.10.7",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776",
+      "in_linux_x86_64_tree": false,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "libc",
+        "windows-sys"
+      ],
+      "name": "errno",
+      "purl": "pkg:cargo/errno@0.3.15",
+      "verified_source_files": 18,
+      "version": "0.3.15",
+      "workspace": false
+    },
+    {
+      "in_linux_x86_64_tree": true,
+      "license_declared": "Apache-2.0",
+      "license_expression": "Apache-2.0",
+      "locked_dependencies": [
+        "gc-server-core"
+      ],
+      "name": "gc-server",
+      "purl": "pkg:cargo/gc-server@0.1.0-alpha.1",
+      "version": "0.1.0-alpha.1",
+      "workspace": true
+    },
+    {
+      "in_linux_x86_64_tree": true,
+      "license_declared": "Apache-2.0",
+      "license_expression": "Apache-2.0",
+      "locked_dependencies": [
+        "rustix",
+        "sha2"
+      ],
+      "name": "gc-server-core",
+      "purl": "pkg:cargo/gc-server-core@0.1.0-alpha.1",
+      "version": "0.1.0-alpha.1",
+      "workspace": true
+    },
+    {
+      "archive_sha256": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT",
+      "license_expression": "MIT",
+      "locked_dependencies": [
+        "typenum",
+        "version_check"
+      ],
+      "name": "generic-array",
+      "purl": "pkg:cargo/generic-array@0.14.7",
+      "verified_source_files": 16,
+      "version": "0.14.7",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+      "in_linux_x86_64_tree": false,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "libc",
+      "purl": "pkg:cargo/libc@0.2.191",
+      "verified_source_files": 452,
+      "version": "0.2.191",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "license_expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "locked_dependencies": [],
+      "name": "linux-raw-sys",
+      "purl": "pkg:cargo/linux-raw-sys@0.12.1",
+      "verified_source_files": 473,
+      "version": "0.12.1",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "license_expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "locked_dependencies": [
+        "bitflags",
+        "errno",
+        "libc",
+        "linux-raw-sys",
+        "windows-sys"
+      ],
+      "name": "rustix",
+      "purl": "pkg:cargo/rustix@1.1.6",
+      "verified_source_files": 332,
+      "version": "1.1.6",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "cfg-if",
+        "cpufeatures",
+        "digest"
+      ],
+      "name": "sha2",
+      "purl": "pkg:cargo/sha2@0.10.9",
+      "verified_source_files": 31,
+      "version": "0.10.9",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "typenum",
+      "purl": "pkg:cargo/typenum@1.20.1",
+      "verified_source_files": 26,
+      "version": "1.20.1",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
+      "in_linux_x86_64_tree": true,
+      "license_declared": "MIT/Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "version_check",
+      "purl": "pkg:cargo/version_check@0.9.5",
+      "verified_source_files": 13,
+      "version": "0.9.5",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
+      "in_linux_x86_64_tree": false,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [],
+      "name": "windows-link",
+      "purl": "pkg:cargo/windows-link@0.2.1",
+      "verified_source_files": 8,
+      "version": "0.2.1",
+      "workspace": false
+    },
+    {
+      "archive_sha256": "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc",
+      "in_linux_x86_64_tree": false,
+      "license_declared": "MIT OR Apache-2.0",
+      "license_expression": "MIT OR Apache-2.0",
+      "locked_dependencies": [
+        "windows-link"
+      ],
+      "name": "windows-sys",
+      "purl": "pkg:cargo/windows-sys@0.61.2",
+      "verified_source_files": 257,
+      "version": "0.61.2",
+      "workspace": false
+    }
+  ],
+  "provenance_authenticated": false,
+  "schema": 1,
+  "scope": "all_locked_cargo_packages_and_linux_x86_64_dependency_tree",
+  "target": "x86_64-unknown-linux-gnu",
+  "vulnerability_scan_performed": false
+}

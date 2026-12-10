@@ -64,3 +64,5 @@ See [native ProofOps](docs/NATIVE-PROOFOPS.md) for internal SHA-256 and digest c
 See [native UpdateFlow](docs/NATIVE-UPDATEFLOW.md) for read-only committed package-state sampling.
 
 See [ServiceFlow cgroup evidence](docs/SERVICE-CGROUPS.md) for native kernel-backed process presence summaries.
+
+See [release evidence](docs/RELEASE-EVIDENCE.md) and the checked-in source SBOM in release/.
