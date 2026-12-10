@@ -20,3 +20,21 @@ b=copy.deepcopy(a);b["binary_manifests"]["gc-server"]["sha256"]="e"*64
 reject(lambda:c.compare(a,b))
 reject(lambda:json.loads('{"a":1,"a":2}',object_pairs_hook=c.unique))
 print("Notice file-set and unsigned manifest equality/refusal fixtures passed")
+
+with tempfile.TemporaryDirectory() as d:
+    p=pathlib.Path(d)
+    valid=p/"valid.json"
+    valid.write_text(json.dumps(a))
+    assert c.read(valid)==a
+    (p/"empty").touch()
+    reject(lambda:c.read(p/"empty"))
+    (p/"large").write_bytes(b"x"*(c.MAX_MANIFEST_BYTES+1))
+    reject(lambda:c.read(p/"large"))
+    (p/"link").symlink_to(valid)
+    reject(lambda:c.read(p/"link"))
+    import os
+    os.mkfifo(p/"fifo")
+    reject(lambda:c.read(p/"fifo"))
+    (p/"deep").write_bytes(b"["*2000+b"]"*2000)
+    reject(lambda:c.read(p/"deep"))
+print("Bounded manifest read fixtures passed")
