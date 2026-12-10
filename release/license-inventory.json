@@ -1,0 +1,300 @@
+{
+  "bundle_sha256": "a52055cf075807ed615046877e9968c2487641b7d3427c33b443f6d9a8a09eb3",
+  "cargo_lock_sha256": "98a0428cf41acd05e3a9c9f5fecfd3e359d219d4bba6b405974fe536d46dc319",
+  "legal_compliance_qualified": false,
+  "packages": [
+    {
+      "files": [
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 1071,
+          "path": "LICENSE-MIT",
+          "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "bitflags",
+      "version": "2.13.2"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10849,
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "bytes": 1082,
+          "path": "LICENSE-MIT",
+          "sha256": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "block-buffer",
+      "version": "0.10.4"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 1057,
+          "path": "LICENSE-MIT",
+          "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "cfg-if",
+      "version": "1.0.5"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10849,
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "bytes": 1082,
+          "path": "LICENSE-MIT",
+          "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "cpufeatures",
+      "version": "0.2.17"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10849,
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "bytes": 1065,
+          "path": "LICENSE-MIT",
+          "sha256": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "crypto-common",
+      "version": "0.1.7"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10849,
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "bytes": 1057,
+          "path": "LICENSE-MIT",
+          "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "digest",
+      "version": "0.10.7"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 1054,
+          "path": "LICENSE-MIT",
+          "sha256": "8764a597675778ddfd4e25f81b08a05dbcf089ac05662df7613fe67f150e3aa2"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "errno",
+      "version": "0.3.15"
+    },
+    {
+      "files": [
+        {
+          "bytes": 1107,
+          "path": "LICENSE",
+          "sha256": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+        }
+      ],
+      "license_declared": "MIT",
+      "name": "generic-array",
+      "version": "0.14.7"
+    },
+    {
+      "files": [
+        {
+          "bytes": 9723,
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        },
+        {
+          "bytes": 1066,
+          "path": "LICENSE-MIT",
+          "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "libc",
+      "version": "0.2.191"
+    },
+    {
+      "files": [
+        {
+          "bytes": 881,
+          "path": "COPYRIGHT",
+          "sha256": "3290ae0fbc9ddb77d2239121d710f0bb9d31b3b4744e6d97fe01e652b4c1870b"
+        },
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 12243,
+          "path": "LICENSE-Apache-2.0_WITH_LLVM-exception",
+          "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
+        },
+        {
+          "bytes": 1023,
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ],
+      "license_declared": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "name": "linux-raw-sys",
+      "version": "0.12.1"
+    },
+    {
+      "files": [
+        {
+          "bytes": 853,
+          "path": "COPYRIGHT",
+          "sha256": "377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9"
+        },
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 12243,
+          "path": "LICENSE-Apache-2.0_WITH_LLVM-exception",
+          "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
+        },
+        {
+          "bytes": 1023,
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ],
+      "license_declared": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "name": "rustix",
+      "version": "1.1.6"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10849,
+          "path": "LICENSE-APACHE",
+          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+        },
+        {
+          "bytes": 1138,
+          "path": "LICENSE-MIT",
+          "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "sha2",
+      "version": "0.10.9"
+    },
+    {
+      "files": [
+        {
+          "bytes": 17,
+          "path": "LICENSE",
+          "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a"
+        },
+        {
+          "bytes": 10835,
+          "path": "LICENSE-APACHE",
+          "sha256": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406"
+        },
+        {
+          "bytes": 1083,
+          "path": "LICENSE-MIT",
+          "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "typenum",
+      "version": "1.20.1"
+    },
+    {
+      "files": [
+        {
+          "bytes": 10847,
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "bytes": 1085,
+          "path": "LICENSE-MIT",
+          "sha256": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+        }
+      ],
+      "license_declared": "MIT/Apache-2.0",
+      "name": "version_check",
+      "version": "0.9.5"
+    },
+    {
+      "files": [
+        {
+          "bytes": 11351,
+          "path": "license-apache-2.0",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "bytes": 1141,
+          "path": "license-mit",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "windows-link",
+      "version": "0.2.1"
+    },
+    {
+      "files": [
+        {
+          "bytes": 11351,
+          "path": "license-apache-2.0",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b"
+        },
+        {
+          "bytes": 1141,
+          "path": "license-mit",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "license_declared": "MIT OR Apache-2.0",
+      "name": "windows-sys",
+      "version": "0.61.2"
+    }
+  ],
+  "schema": 1
+}

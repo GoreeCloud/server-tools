@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -58,7 +59,7 @@ def compare(a,b):
 
 def run():
     require(os.uname().sysname=="Linux" and os.uname().machine=="x86_64","unsupported build host")
-    subprocess.run(["python3","-B",str(ROOT/"tools/release_evidence.py"),"check"],cwd=ROOT,check=True,timeout=120)
+    subprocess.run(["python3","-B",str(ROOT/"tools/release_evidence.py"),"check"],cwd=ROOT,check=True,timeout=120,stdout=sys.stderr)
     rev=command("git","rev-parse","HEAD").decode().strip()
     require(not command("git","status","--porcelain","--untracked-files=all","--",*PATHS).strip(),"build source differs from HEAD")
     epoch=command("git","show","-s","--format=%ct",rev).decode().strip()
