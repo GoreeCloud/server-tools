@@ -74,3 +74,5 @@ QueueGuard: digest-bound terminal queue archive, sealed state and explicit one-c
 QueueGuard: explicit forward lineage audit and digest-bound recovery of safe empty successor prefixes.
 
 QueueGuard operational lineage enforcement: root-first retained locks, archive/marker verification and interrupted seal write freeze.
+
+ProofOps: native bounded SHA-256 replaces the internal sha256sum adapter; existing digest formats preserved.
