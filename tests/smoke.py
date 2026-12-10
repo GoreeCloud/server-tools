@@ -55,7 +55,7 @@ else:
 logs = run("logs", "inspect")
 j = json.loads(logs.stdout)
 if logs.returncode == 0:
-    assert j["sampled"] == sum(j["priority_counts"]) <= 100
+    assert j["sampled"] == sum(j["priority_counts"]) + j["unclassified"] <= 100
     assert j["messages_included"] is False and j["complete_journal_coverage"] is False
 else:
     assert logs.returncode == 1 and j == {"schema":1,"error":"journal_unavailable"}

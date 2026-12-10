@@ -5,37 +5,85 @@ const LIMIT: usize = 100;
 pub struct Journal {
     counts: [u64; 8],
     sampled: usize,
+    unclassified: usize,
 }
 fn parse(text: &str) -> Option<Journal> {
+    if text.len() > 65536 || (!text.is_empty() && !text.ends_with("\n\n")) {
+        return None;
+    }
     let mut j = Journal::default();
-    for record in text.split("\n\n").filter(|r| !r.trim().is_empty()) {
-        if j.sampled == LIMIT {
+    let mut cursors = std::collections::BTreeSet::new();
+    let body = text.strip_suffix("\n\n").unwrap_or(text);
+    if body.is_empty() {
+        return if text.is_empty() { Some(j) } else { None };
+    }
+    fn number(s: &str) -> bool {
+        s.parse::<u64>().is_ok_and(|n| n.to_string() == s)
+    }
+    fn hex(s: &str) -> bool {
+        s.len() == 32
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+    for record in body.split("\n\n") {
+        if j.sampled == LIMIT || record.is_empty() {
             return None;
         }
+        let mut fields = std::collections::BTreeSet::new();
         let mut priority = None;
-        for line in record.lines() {
+        for line in record.split('\n') {
             let (key, value) = line.split_once('=')?;
+            if !fields.insert(key)
+                || value.is_empty()
+                || value.len() > 4096
+                || value.bytes().any(|b| !(0x20..=0x7e).contains(&b))
+            {
+                return None;
+            }
             match key {
                 "PRIORITY" => {
-                    if priority.is_some() || value.len() != 1 {
+                    let [p] = value.as_bytes() else {
+                        return None;
+                    };
+                    if !(b'0'..=b'7').contains(p) {
                         return None;
                     }
-                    let p = value.parse::<usize>().ok()?;
-                    if p > 7 {
-                        return None;
-                    }
-                    priority = Some(p);
+                    priority = Some(usize::from(p - b'0'));
                 }
-                "__CURSOR"
-                | "__REALTIME_TIMESTAMP"
-                | "__MONOTONIC_TIMESTAMP"
-                | "__SEQNUM"
-                | "__SEQNUM_ID"
-                | "_BOOT_ID" => {}
+                "__CURSOR" => {
+                    if !cursors.insert(value) {
+                        return None;
+                    }
+                }
+                "__REALTIME_TIMESTAMP" | "__MONOTONIC_TIMESTAMP" | "__SEQNUM" => {
+                    if !number(value) {
+                        return None;
+                    }
+                }
+                "__SEQNUM_ID" | "_BOOT_ID" => {
+                    if !hex(value) {
+                        return None;
+                    }
+                }
                 _ => return None,
             }
         }
-        j.counts[priority?] += 1;
+        if ![
+            "__CURSOR",
+            "__REALTIME_TIMESTAMP",
+            "__MONOTONIC_TIMESTAMP",
+            "_BOOT_ID",
+        ]
+        .iter()
+        .all(|k| fields.contains(k))
+            || fields.contains("__SEQNUM") != fields.contains("__SEQNUM_ID")
+        {
+            return None;
+        }
+        match priority {
+            Some(p) => j.counts[p] += 1,
+            None => j.unclassified += 1,
+        }
         j.sampled += 1;
     }
     Some(j)
@@ -48,6 +96,8 @@ impl Journal {
             "errors_observed"
         } else if self.counts[4] > 0 {
             "warnings_observed"
+        } else if self.unclassified > 0 {
+            "unknown"
         } else {
             "no_errors_observed_in_sample"
         }
@@ -55,8 +105,9 @@ impl Journal {
     pub fn json(&self) -> String {
         let c = self.counts;
         format!(
-            r#"{{"schema":1,"scope":"accessible_system_journal","window_minutes":60,"sample_limit":100,"sampled":{},"cap_reached":{},"state":"{}","priority_counts":[{},{},{},{},{},{},{},{}],"complete_journal_coverage":false,"identity_included":false,"messages_included":false}}"#,
+            r#"{{"schema":1,"scope":"accessible_system_journal","window_minutes":60,"sample_limit":100,"sampled":{},"unclassified":{},"cap_reached":{},"state":"{}","priority_counts":[{},{},{},{},{},{},{},{}],"complete_journal_coverage":false,"identity_included":false,"messages_included":false}}"#,
             self.sampled,
+            self.unclassified,
             self.sampled == LIMIT,
             self.state(),
             c[0],
@@ -192,9 +243,22 @@ pub fn report() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn entry(cursor: &str, priority: Option<u8>) -> String {
+        let mut s=format!("__CURSOR={cursor}\n__REALTIME_TIMESTAMP=100\n__MONOTONIC_TIMESTAMP=1\n_BOOT_ID=0123456789abcdef0123456789abcdef\n");
+        if let Some(p) = priority {
+            s.push_str(&format!("PRIORITY={p}\n"));
+        }
+        s.push('\n');
+        s
+    }
     #[test]
     fn counts() {
-        let j = parse("__CURSOR=private\n_BOOT_ID=secret\nPRIORITY=3\n\nPRIORITY=6\n\n").unwrap();
+        let j = parse(&format!(
+            "{}{}",
+            entry("private", Some(3)),
+            entry("secret", Some(6))
+        ))
+        .unwrap();
         assert_eq!(j.sampled, 2);
         assert_eq!(j.counts[3], 1);
         assert_eq!(j.state(), "errors_observed");
@@ -203,15 +267,30 @@ mod tests {
     }
     #[test]
     fn malformed() {
+        let a = entry("a", Some(3));
         for s in [
-            "PRIORITY=8",
-            "PRIORITY=-1",
-            "PRIORITY=3\nPRIORITY=4",
-            "__CURSOR=x",
-            "MESSAGE=private\nPRIORITY=1",
-            "PRIORITY\n3",
+            entry("a", Some(8)),
+            a.trim_end().to_owned(),
+            a.trim_end_matches('\n').to_owned() + "\n",
+            a.replace("PRIORITY=3", "PRIORITY=3\nPRIORITY=4"),
+            a.replace("PRIORITY=3", "MESSAGE=private\nPRIORITY=1"),
+            a.replace("PRIORITY=3", "PRIORITY\n3"),
+            a.replace("__REALTIME_TIMESTAMP=100", "__REALTIME_TIMESTAMP=0100"),
+            a.replace(
+                "__REALTIME_TIMESTAMP=100",
+                "__REALTIME_TIMESTAMP=18446744073709551616",
+            ),
+            a.replace("__MONOTONIC_TIMESTAMP=1\n", ""),
+            a.replace("PRIORITY=3", "__SEQNUM=1\nPRIORITY=3"),
+            a.replace("__CURSOR=a", "__CURSOR=a\n__CURSOR=b"),
+            a.replace("__CURSOR=a", "__CURSOR=a\0"),
+            a.replace("__CURSOR=a", "__CURSOR="),
+            a.replace("_BOOT_ID=0123456789abcdef0123456789abcdef", "_BOOT_ID=bad"),
+            format!("{a}{a}"),
+            format!("{a}\n{}", entry("b", Some(6))),
+            "\n\n".into(),
         ] {
-            assert!(parse(s).is_none());
+            assert!(parse(&s).is_none());
         }
     }
     #[test]
@@ -220,25 +299,49 @@ mod tests {
     }
     #[test]
     fn cap() {
-        assert!(parse(&"PRIORITY=6\n\n".repeat(101)).is_none());
-        assert!(parse(&"PRIORITY=6\n\n".repeat(100))
-            .unwrap()
-            .json()
-            .contains("\"cap_reached\":true"));
+        let s = (0..100)
+            .map(|i| entry(&i.to_string(), Some(6)))
+            .collect::<String>();
+        assert!(parse(&(s.clone() + &entry("extra", Some(6)))).is_none());
+        assert!(parse(&s).unwrap().json().contains("\"cap_reached\":true"));
+        assert!(parse(&"x".repeat(65537)).is_none());
     }
     #[test]
     fn warning() {
         assert_eq!(
-            parse("PRIORITY=4\n\n").unwrap().state(),
+            parse(&entry("a", Some(4))).unwrap().state(),
             "warnings_observed"
         );
     }
     #[test]
     fn quiet() {
         assert_eq!(
-            parse("PRIORITY=6\n\n").unwrap().state(),
+            parse(&entry("a", Some(6))).unwrap().state(),
             "no_errors_observed_in_sample"
         );
+    }
+    #[test]
+    fn unclassified() {
+        for (p, state) in [
+            (None, "unknown"),
+            (Some(6), "unknown"),
+            (Some(4), "warnings_observed"),
+            (Some(3), "errors_observed"),
+        ] {
+            let j = parse(&format!("{}{}", entry("a", None), entry("b", p))).unwrap();
+            assert_eq!(j.state(), state);
+            assert_eq!(j.sampled, 2);
+            assert_eq!(j.unclassified, if p.is_some() { 1 } else { 2 });
+            assert_eq!(j.counts.iter().sum::<u64>() + j.unclassified as u64, 2);
+        }
+    }
+    #[test]
+    fn optional_sequence_metadata() {
+        let s = entry("a", Some(6)).replace(
+            "PRIORITY=6",
+            "__SEQNUM=2\n__SEQNUM_ID=0123456789abcdef0123456789abcdef\nPRIORITY=6",
+        );
+        assert!(parse(&s).is_some());
     }
     #[test]
     fn critical_precedence() {
