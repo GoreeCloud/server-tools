@@ -118,3 +118,7 @@ Add native package-state counters with strict bounded parsing and detected concu
 ## ServiceFlow cgroup evidence
 
 Add bounded direct system.slice process presence and freezer observations.
+
+## LogStream strict export evidence
+
+Reject truncated or ambiguous export records and preserve unclassified priority evidence without false normal conclusions.
