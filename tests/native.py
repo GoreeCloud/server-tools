@@ -24,4 +24,5 @@ assert not matrix["drop_in_compatible"] and not matrix["legacy_removal_authorize
 registry={c["command"] for c in run("capability","list")["capabilities"]}
 assert all(r["command"] in registry for r in matrix["replacements"])
 assert len(matrix["replacements"])==15
+assert next(r for r in matrix["replacements"] if r["legacy"]=="sha256sum")["coverage"]=="native_selected_workflow"
 print("Native replacements: no PATH dependency, live memory/counter checks, socket schema and replacement matrix passed")

@@ -106,3 +106,7 @@ Add bounded explicit lineage verification and non-overwriting interrupted succes
 ## Operational lineage enforcement
 
 Require verified predecessor chains for task operations and freeze interrupted seal writes.
+
+## Native ProofOps SHA-256
+
+Replace external hashing subprocess with pinned RustCrypto sha2; preserve exact digest and limits.

@@ -58,3 +58,5 @@ See [QueueGuard rollover](docs/QUEUE-ROLLOVER.md) for explicit non-destructive t
 See [QueueGuard lineage](docs/QUEUE-LINEAGE.md) for bounded forward audits and safe empty successor recovery.
 
 See [QueueGuard operational lineage enforcement](docs/QUEUE-LINEAGE-GUARD.md) for ordinary task safeguards.
+
+See [native ProofOps](docs/NATIVE-PROOFOPS.md) for internal SHA-256 and digest compatibility.
