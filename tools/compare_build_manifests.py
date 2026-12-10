@@ -2,6 +2,8 @@
 """Compare two unsigned build manifests, without asserting their origin."""
 import argparse
 import json
+import os
+import stat
 import pathlib
 import re
 
@@ -31,10 +33,29 @@ def validate(d):
         require(type(v["bytes"]) is int and 0<v["bytes"]<=64*1024*1024,"invalid size")
         require(isinstance(v["sha256"],str) and re.fullmatch("[0-9a-f]{64}",v["sha256"]),"invalid binary digest")
     return d
+MAX_MANIFEST_BYTES=16384
+def identity(s):
+    return (s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
 def read(path):
     p=pathlib.Path(path)
-    require(p.is_file() and not p.is_symlink() and p.stat().st_size<=16384,"unsafe manifest file")
-    return validate(json.loads(p.read_bytes(),object_pairs_hook=unique))
+    before=p.lstat()
+    require(stat.S_ISREG(before.st_mode) and 0<before.st_size<=MAX_MANIFEST_BYTES,"unsafe manifest file")
+    require(hasattr(os,"O_NOFOLLOW") and hasattr(os,"O_NONBLOCK"),"unsupported safe file open")
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        opened=os.fstat(fd)
+        require(stat.S_ISREG(opened.st_mode) and identity(opened)==identity(before),"changed manifest file")
+        with os.fdopen(fd,"rb",closefd=False) as stream:
+            raw=stream.read(MAX_MANIFEST_BYTES+1)
+        require(len(raw)==opened.st_size and len(raw)<=MAX_MANIFEST_BYTES
+                and identity(os.fstat(fd))==identity(opened)
+                and identity(p.lstat())==identity(before),"changed manifest file")
+    finally:
+        os.close(fd)
+    try:
+        return validate(json.loads(raw.decode("utf-8"),object_pairs_hook=unique))
+    except RecursionError:
+        raise ValueError("invalid manifest nesting") from None
 def compare(a,b):
     validate(a);validate(b)
     require(a==b,"manifest mismatch")
