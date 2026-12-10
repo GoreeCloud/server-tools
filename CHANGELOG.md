@@ -130,3 +130,7 @@ Add deterministic source dependency inventory, CycloneDX SBOM and locked cache v
 ## ReleaseGuard evidence
 
 Add same-host reproducible binary checks and explicit public dependency advisory queries.
+
+## ReleaseGuard notices and manifest comparison
+
+Add exact upstream notice collection, locked file-set check and strict unsigned build manifest comparison.

@@ -19,6 +19,8 @@ jobs:
       - run: python3 -B tools/release_evidence.py check
       - run: python3 -B tests/release_evidence.py
       - run: python3 -B tests/release_guard.py
+      - run: python3 -B tools/license_notices.py check
+      - run: python3 -B tests/release_notices.py
       - run: python3 -B tools/reproducible_build.py
       - run: cargo +1.85.0 fmt --all -- --check
       - run: cargo +1.85.0 clippy --workspace --all-targets --offline --locked -- -D warnings

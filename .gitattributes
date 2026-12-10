@@ -1,0 +1,2 @@
+# Preserve upstream license bytes, including original CRLF endings.
+release/THIRD-PARTY-NOTICES.txt -text whitespace=cr-at-eol
