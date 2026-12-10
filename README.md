@@ -60,3 +60,5 @@ See [QueueGuard lineage](docs/QUEUE-LINEAGE.md) for bounded forward audits and s
 See [QueueGuard operational lineage enforcement](docs/QUEUE-LINEAGE-GUARD.md) for ordinary task safeguards.
 
 See [native ProofOps](docs/NATIVE-PROOFOPS.md) for internal SHA-256 and digest compatibility.
+
+See [native UpdateFlow](docs/NATIVE-UPDATEFLOW.md) for read-only committed package-state sampling.

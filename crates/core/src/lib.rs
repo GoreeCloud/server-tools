@@ -135,6 +135,10 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.update.native",
+        command: "update native",
+    },
+    Capability {
         id: "server.task.lineage",
         command: "task lineage",
     },

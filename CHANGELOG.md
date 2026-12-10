@@ -110,3 +110,7 @@ Require verified predecessor chains for task operations and freeze interrupted s
 ## Native ProofOps SHA-256
 
 Replace external hashing subprocess with pinned RustCrypto sha2; preserve exact digest and limits.
+
+## Native UpdateFlow
+
+Add native package-state counters with strict bounded parsing and detected concurrent-change refusal.
