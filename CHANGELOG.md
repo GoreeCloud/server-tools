@@ -114,3 +114,7 @@ Replace external hashing subprocess with pinned RustCrypto sha2; preserve exact 
 ## Native UpdateFlow
 
 Add native package-state counters with strict bounded parsing and detected concurrent-change refusal.
+
+## ServiceFlow cgroup evidence
+
+Add bounded direct system.slice process presence and freezer observations.

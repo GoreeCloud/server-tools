@@ -78,3 +78,5 @@ QueueGuard operational lineage enforcement: root-first retained locks, archive/m
 ProofOps: native bounded SHA-256 replaces the internal sha256sum adapter; existing digest formats preserved.
 
 UpdateFlow: bounded native committed dpkg status summary; explicit legacy adapter retained.
+
+ServiceFlow native direct service-named cgroup evidence; not systemd manager state parity.
