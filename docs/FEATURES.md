@@ -76,3 +76,5 @@ QueueGuard: explicit forward lineage audit and digest-bound recovery of safe emp
 QueueGuard operational lineage enforcement: root-first retained locks, archive/marker verification and interrupted seal write freeze.
 
 ProofOps: native bounded SHA-256 replaces the internal sha256sum adapter; existing digest formats preserved.
+
+UpdateFlow: bounded native committed dpkg status summary; explicit legacy adapter retained.
