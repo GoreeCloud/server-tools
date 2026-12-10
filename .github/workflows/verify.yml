@@ -41,3 +41,4 @@ jobs:
       - run: python3 tests/lineage.py target/debug/gc-server
       - run: python3 tests/lineage_guard.py target/debug/gc-server
       - run: python3 tests/update_native.py target/debug/gc-server
+      - run: python3 tests/service_cgroups.py target/debug/gc-server

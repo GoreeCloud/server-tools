@@ -62,3 +62,5 @@ See [QueueGuard operational lineage enforcement](docs/QUEUE-LINEAGE-GUARD.md) fo
 See [native ProofOps](docs/NATIVE-PROOFOPS.md) for internal SHA-256 and digest compatibility.
 
 See [native UpdateFlow](docs/NATIVE-UPDATEFLOW.md) for read-only committed package-state sampling.
+
+See [ServiceFlow cgroup evidence](docs/SERVICE-CGROUPS.md) for native kernel-backed process presence summaries.

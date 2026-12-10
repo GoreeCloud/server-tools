@@ -18,6 +18,7 @@ pub mod readiness;
 pub mod repair;
 pub mod sampling;
 pub mod security;
+pub mod service_cgroups;
 pub mod tasks;
 pub mod updates;
 
@@ -134,6 +135,10 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.service.cgroups",
+        command: "service cgroups",
+    },
     Capability {
         id: "server.update.native",
         command: "update native",
