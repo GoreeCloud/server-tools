@@ -66,3 +66,5 @@ See [native UpdateFlow](docs/NATIVE-UPDATEFLOW.md) for read-only committed packa
 See [ServiceFlow cgroup evidence](docs/SERVICE-CGROUPS.md) for native kernel-backed process presence summaries.
 
 See [release evidence](docs/RELEASE-EVIDENCE.md) and the checked-in source SBOM in release/.
+
+See [ReleaseGuard](docs/RELEASE-GUARD.md) for two-clean-build binary comparison and explicit online advisory evidence.

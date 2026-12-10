@@ -126,3 +126,7 @@ Reject truncated or ambiguous export records and preserve unclassified priority 
 ## Release evidence foundation
 
 Add deterministic source dependency inventory, CycloneDX SBOM and locked cache verification in CI.
+
+## ReleaseGuard evidence
+
+Add same-host reproducible binary checks and explicit public dependency advisory queries.
