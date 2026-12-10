@@ -122,3 +122,7 @@ Add bounded direct system.slice process presence and freezer observations.
 ## LogStream strict export evidence
 
 Reject truncated or ambiguous export records and preserve unclassified priority evidence without false normal conclusions.
+
+## Release evidence foundation
+
+Add deterministic source dependency inventory, CycloneDX SBOM and locked cache verification in CI.
