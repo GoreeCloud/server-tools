@@ -33,11 +33,16 @@ for name,row in d["resources"].items():
             assert v["stall_us_delta"]<=after[name][kind]-before[name][kind]
     rolling=severity(row["some"]["avg10_bp"])
     interval=row["some"]["interval_bp_estimate"]
-    valid=interval<=10000
+    valid=row["some"]["stall_us_delta"]<=us
     short=severity(interval) if valid else 0
     level=max(rolling,short)
     pattern=("both_windows_elevated" if rolling and short else "rolling_window_elevated" if rolling else "short_interval_elevated" if short else "neither_window_elevated") if valid else "interval_outside_nominal_range"
     assert row["advisory"]=={"state":labels[level] if level or valid else "unknown","pattern":pattern,"interval_within_nominal_range":valid}
+    values=[row["some"][f"avg{n}_bp"] for n in (10,60,300)]
+    levels=[severity(v) for v in values]
+    elevated_windows=[str(n)+"s" for n,level in zip((10,60,300),levels) if level]
+    pattern=("none_elevated" if not elevated_windows else "all_elevated" if len(elevated_windows)==3 else "_".join(elevated_windows)+("_only" if len(elevated_windows)==1 else "")+"_elevated")
+    assert row["rolling_profile"]=={"policy":"resourceiq-rolling-preview-v1","avg10_state":labels[levels[0]],"avg60_state":labels[levels[1]],"avg300_state":labels[levels[2]],"worst_window_state":labels[max(levels)],"elevated_windows":len(elevated_windows),"pattern":pattern,"avg10_minus_avg60_bp":values[0]-values[1],"avg60_minus_avg300_bp":values[1]-values[2],"trend_verified":False,"independent_windows":False}
     nominal+=valid
     elevated+=level>0
     worst=max(worst,level)
