@@ -72,3 +72,5 @@ See [ReleaseGuard](docs/RELEASE-GUARD.md) for two-clean-build binary comparison 
 See [ReleaseGuard notices and comparison](docs/RELEASE-NOTICES.md) for third-party license texts and unsigned build-manifest comparison.
 
 See [Candidate evidence assessment](docs/CANDIDATE-EVIDENCE.md) for the fail-closed alpha release report.
+
+See [independent SBOM schema validation](docs/SBOM-SCHEMA.md) for pinned official CycloneDX 1.6 validation.

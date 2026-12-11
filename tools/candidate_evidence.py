@@ -77,11 +77,28 @@ def assess(args):
         try:checks["advisory"]=validate_advisory(advisory.run(),lock_hash,packages,dt.datetime.now(dt.timezone.utc))
         except (ValueError,OSError,TypeError,KeyError):checks["advisory"]={"state":"blocked","reason":"unavailable or invalid advisory evidence"}
     else:checks["advisory"]={"state":"not_requested"}
+    blockers=dict(FIXED_BLOCKERS)
+    if args.schema_dir:
+        try:
+            import sbom_schema
+            from jsonschema.exceptions import ValidationError, SchemaError, RefResolutionError
+            try:
+                schema_report=sbom_schema.run(pathlib.Path(args.schema_dir))
+            except (ValidationError,SchemaError,RefResolutionError) as exc:
+                raise ValueError("schema validation refused") from exc
+            require(checks["release_evidence"]["state"]=="verified_local_source","source evidence blocked")
+            checks["sbom_schema"]=schema_report
+            blockers.pop("sbom_schema_validation")
+        except (ImportError,ValueError,OSError,TypeError,KeyError,RecursionError):
+            checks["sbom_schema"]={"state":"blocked","reason":"schema or validator unavailable or invalid"}
+    else:
+        checks["sbom_schema"]={"state":"not_requested"}
     # No caller-provided boolean or unsigned manifest can satisfy these gates.
-    return {"schema":1,"source_commit":rev,"version":version,"cargo_lock_sha256":lock_hash,"status":"blocked","observations":checks,"unqualified_gates":FIXED_BLOCKERS,"candidate_qualified":False,"promotion_authorized":False,"deployment_authorized":False}
+    return {"schema":1,"source_commit":rev,"version":version,"cargo_lock_sha256":lock_hash,"status":"blocked","observations":checks,"unqualified_gates":blockers,"candidate_qualified":False,"promotion_authorized":False,"deployment_authorized":False}
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--builds",nargs=2,metavar=("FIRST","SECOND"))
+    p.add_argument("--schema-dir",help="explicit pinned CycloneDX schema directory")
     p.add_argument("--query-public-versions",action="store_true",help="explicitly query OSV with public crate names and versions")
     args=p.parse_args()
     try:report=assess(args)
