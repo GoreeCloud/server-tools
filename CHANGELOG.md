@@ -154,3 +154,7 @@ Add native hosted ARM64 build, architecture and Linux regression checks as a pre
 ## ARM64 release repeatability
 
 Extend ReleaseGuard native release builds, ELF evidence and target-specific unsigned manifest comparisons to ARM64; require both architecture checks.
+
+## Dual-target source dependency evidence
+
+Record independent AMD64 and ARM64 Cargo release and development tree membership in schema 2 inventory and CycloneDX properties. Require graph fixtures on both native hosts.
