@@ -45,6 +45,7 @@ jobs:
       - run: python3 tests/data_fleet.py target/debug/gc-server
       - run: python3 tests/native.py target/debug/gc-server
       - run: python3 tests/sampling.py target/debug/gc-server
+      - run: python3 tests/pressure.py target/debug/gc-server
       - run: python3 tests/disk_performance.py target/debug/gc-server
       - run: python3 tests/filesystem.py target/debug/gc-server
       - run: python3 tests/process_inventory.py target/debug/gc-server
@@ -94,6 +95,7 @@ jobs:
       - run: python3 tests/data_fleet.py target/debug/gc-server
       - run: python3 tests/native.py target/debug/gc-server
       - run: python3 tests/sampling.py target/debug/gc-server
+      - run: python3 tests/pressure.py target/debug/gc-server
       - run: python3 tests/disk_performance.py target/debug/gc-server
       - run: python3 tests/filesystem.py target/debug/gc-server
       - run: python3 tests/process_inventory.py target/debug/gc-server
