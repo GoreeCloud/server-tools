@@ -36,26 +36,33 @@ def validate(d):
 MAX_MANIFEST_BYTES=16384
 def identity(s):
     return (s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
-def read(path):
+def read_bytes(path, limit=MAX_MANIFEST_BYTES):
     p=pathlib.Path(path)
     before=p.lstat()
-    require(stat.S_ISREG(before.st_mode) and 0<before.st_size<=MAX_MANIFEST_BYTES,"unsafe manifest file")
+    require(stat.S_ISREG(before.st_mode) and 0<before.st_size<=limit,"unsafe manifest file")
     require(hasattr(os,"O_NOFOLLOW") and hasattr(os,"O_NONBLOCK"),"unsupported safe file open")
     fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     try:
         opened=os.fstat(fd)
         require(stat.S_ISREG(opened.st_mode) and identity(opened)==identity(before),"changed manifest file")
         with os.fdopen(fd,"rb",closefd=False) as stream:
-            raw=stream.read(MAX_MANIFEST_BYTES+1)
-        require(len(raw)==opened.st_size and len(raw)<=MAX_MANIFEST_BYTES
+            raw=stream.read(limit+1)
+        require(len(raw)==opened.st_size and len(raw)<=limit
                 and identity(os.fstat(fd))==identity(opened)
                 and identity(p.lstat())==identity(before),"changed manifest file")
     finally:
         os.close(fd)
+    return raw
+
+def decode(raw):
+    require(0<len(raw)<=MAX_MANIFEST_BYTES,"invalid manifest size")
     try:
         return validate(json.loads(raw.decode("utf-8"),object_pairs_hook=unique))
     except RecursionError:
         raise ValueError("invalid manifest nesting") from None
+def read(path):
+    return decode(read_bytes(path))
+
 def compare(a,b):
     validate(a);validate(b)
     require(a==b,"manifest mismatch")
