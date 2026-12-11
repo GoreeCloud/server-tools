@@ -659,6 +659,35 @@ fn pressure_advisory(avg: u64, interval: u128) -> (Attention, &'static str, bool
     };
     (rolling.max(short), pattern, true)
 }
+fn rolling_profile(averages: [u64; 3]) -> String {
+    let levels = averages.map(attention);
+    let [recent, medium, long] = levels;
+    let pattern = match (
+        recent != Attention::Normal,
+        medium != Attention::Normal,
+        long != Attention::Normal,
+    ) {
+        (false, false, false) => "none_elevated",
+        (true, false, false) => "10s_only_elevated",
+        (false, true, false) => "60s_only_elevated",
+        (false, false, true) => "300s_only_elevated",
+        (true, true, false) => "10s_60s_elevated",
+        (true, false, true) => "10s_300s_elevated",
+        (false, true, true) => "60s_300s_elevated",
+        (true, true, true) => "all_elevated",
+    };
+    let elevated = levels.iter().filter(|a| **a != Attention::Normal).count();
+    let worst = recent.max(medium).max(long);
+    let recent_minus_medium = i128::from(averages[0]) - i128::from(averages[1]);
+    let medium_minus_long = i128::from(averages[1]) - i128::from(averages[2]);
+    format!(
+        r#"{{"policy":"resourceiq-rolling-preview-v1","avg10_state":"{}","avg60_state":"{}","avg300_state":"{}","worst_window_state":"{}","elevated_windows":{elevated},"pattern":"{pattern}","avg10_minus_avg60_bp":{recent_minus_medium},"avg60_minus_avg300_bp":{medium_minus_long},"trend_verified":false,"independent_windows":false}}"#,
+        attention_label(recent),
+        attention_label(medium),
+        attention_label(long),
+        attention_label(worst)
+    )
+}
 fn advisory_state(worst: Attention, complete: bool) -> &'static str {
     if worst == Attention::Normal && !complete {
         "unknown"
@@ -699,11 +728,19 @@ fn pressure_delta(
         Some(d) => line(b.full?, d),
         None => "null".into(),
     };
+    // Preserve the raw floor-rounded estimate, but check nominal range exactly.
+    let estimate = u128::from(some) * 10000 / us;
+    let advisory_estimate = if u128::from(some) > us {
+        10001
+    } else {
+        estimate
+    };
     let (severity, pattern, interval_valid) =
-        pressure_advisory(b.some.averages[0], u128::from(some) * 10000 / us);
+        pressure_advisory(b.some.averages[0], advisory_estimate);
+    let rolling = rolling_profile(b.some.averages);
     Some((
         format!(
-            r#"{{"elapsed_us":{us},"some":{},"full":{full_json},"advisory":{{"state":"{}","pattern":"{pattern}","interval_within_nominal_range":{interval_valid}}}}}"#,
+            r#"{{"elapsed_us":{us},"some":{},"full":{full_json},"rolling_profile":{rolling},"advisory":{{"state":"{}","pattern":"{pattern}","interval_within_nominal_range":{interval_valid}}}}}"#,
             line(b.some, some),
             advisory_state(severity, interval_valid)
         ),
@@ -828,6 +865,49 @@ mod pressure_tests {
         assert_eq!(advisory_state(Attention::Normal, true), "normal");
         assert_eq!(advisory_state(Attention::Warning, false), "warning");
         assert_eq!(advisory_state(Attention::Critical, false), "critical");
+    }
+    #[test]
+    fn rolling_profile_all_patterns() {
+        let patterns = [
+            "none_elevated",
+            "300s_only_elevated",
+            "60s_only_elevated",
+            "60s_300s_elevated",
+            "10s_only_elevated",
+            "10s_300s_elevated",
+            "10s_60s_elevated",
+            "all_elevated",
+        ];
+        for (mask, pattern) in patterns.iter().enumerate() {
+            let values = [4, 2, 1].map(|bit| if mask & bit != 0 { 500 } else { 499 });
+            let report = rolling_profile(values);
+            assert!(report.contains(&format!(r#""pattern":"{pattern}""#)));
+            assert!(report.contains(&format!(r#""elevated_windows":{}"#, mask.count_ones())));
+        }
+        let report = rolling_profile([499, 2000, 500]);
+        for value in [
+            r#""avg10_state":"normal""#,
+            r#""avg60_state":"critical""#,
+            r#""avg300_state":"warning""#,
+            r#""worst_window_state":"critical""#,
+            r#""avg10_minus_avg60_bp":-1501"#,
+            r#""avg60_minus_avg300_bp":1500"#,
+            r#""trend_verified":false"#,
+        ] {
+            assert!(report.contains(value), "{value}");
+        }
+    }
+    #[test]
+    fn exact_nominal_range_boundary() {
+        let a = pressure_rows(A, false).unwrap();
+        let b = pressure_rows(&A.replace("total=100", "total=500101"), false).unwrap();
+        let (s, _, severity, valid) = pressure_delta(a, b, 500000, false).unwrap();
+        assert!(!valid);
+        assert_eq!(severity, Attention::Warning);
+        assert!(s.contains(r#""interval_bp_estimate":10000"#));
+        assert!(s.contains(r#""interval_within_nominal_range":false"#));
+        let b = pressure_rows(&A.replace("total=100", "total=500100"), false).unwrap();
+        assert!(pressure_delta(a, b, 500000, false).unwrap().3);
     }
     #[test]
     fn pressure_bad() {

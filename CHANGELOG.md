@@ -178,3 +178,7 @@ Add bounded PSI interval evidence and advisory co-observation accounting.
 ## ResourceIQ pressure advisory
 
 Add separate rolling/short-window evidence patterns, worst-known severity and incomplete-advisory handling without automatic action.
+
+## ResourceIQ rolling-window profile
+
+Add separate 10/60/300-second pressure profiles with signed window differences and all eight elevation combinations; reject exact out-of-range short estimates even if rounded to 10000 bp.
