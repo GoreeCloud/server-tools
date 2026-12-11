@@ -87,8 +87,9 @@ pub fn cpu_sample() -> Option<String> {
     ))
 }
 type Disk = BTreeMap<(u64, u64, String), [u64; 4]>;
-fn disks(s: &str) -> Option<Disk> {
-    let mut m = Disk::new();
+type DiskRows = BTreeMap<(u64, u64, String), Vec<u64>>;
+fn disk_rows(s: &str) -> Option<DiskRows> {
+    let mut m = DiskRows::new();
     let mut ids = BTreeSet::new();
     for l in s.lines() {
         let mut w = l.split_ascii_whitespace();
@@ -99,17 +100,101 @@ fn disks(s: &str) -> Option<Disk> {
             return None;
         }
         let v = numbers(w)?;
-        if !matches!(v.len(), 11 | 15 | 17) {
-            return None;
-        }
-        if m.insert((major, minor, name.into()), [v[0], v[2], v[4], v[6]])
-            .is_some()
+        if !matches!(v.len(), 11 | 15 | 17)
+            || m.insert((major, minor, name.into()), v).is_some()
             || m.len() > 2048
         {
             return None;
         }
     }
     (!m.is_empty()).then_some(m)
+}
+fn disks(s: &str) -> Option<Disk> {
+    Some(
+        disk_rows(s)?
+            .into_iter()
+            .map(|(k, v)| (k, [v[0], v[2], v[4], v[6]]))
+            .collect(),
+    )
+}
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct DiskObservation {
+    // Sort by transferred bytes, then only reportable values (never identity).
+    bytes: u128,
+    reads: u128,
+    writes: u128,
+    read_bytes: u128,
+    write_bytes: u128,
+    read_ms: u128,
+    write_ms: u128,
+    busy_ms: u128,
+    weighted_ms: u128,
+    inflight: u128,
+}
+fn disk_observations(a: &DiskRows, b: &DiskRows) -> Option<Vec<DiskObservation>> {
+    if a.is_empty() || a.keys().ne(b.keys()) {
+        return None;
+    }
+    let mut rows = Vec::new();
+    for (key, v) in a {
+        let w = b.get(key)?;
+        if v.len() != w.len() {
+            return None;
+        }
+        let mut d = Vec::new();
+        for (i, (x, y)) in v.iter().zip(w).enumerate() {
+            d.push(u128::from(if i == 8 { *y } else { y.checked_sub(*x)? }));
+        }
+        let row = DiskObservation {
+            bytes: (d[2] + d[6]) * 512,
+            reads: d[0],
+            writes: d[4],
+            read_bytes: d[2] * 512,
+            write_bytes: d[6] * 512,
+            read_ms: d[3],
+            write_ms: d[7],
+            busy_ms: d[9],
+            weighted_ms: d[10],
+            inflight: d[8],
+        };
+        if d.iter().any(|n| *n > 0) {
+            rows.push(row);
+        }
+    }
+    rows.sort_unstable_by(|a, b| b.cmp(a));
+    Some(rows)
+}
+fn ratio(n: u128, d: u128, scale: u128) -> String {
+    if d == 0 {
+        "null".into()
+    } else {
+        (n * scale / d).to_string()
+    }
+}
+fn disk_performance_report(a: &DiskRows, b: &DiskRows, elapsed: u128) -> Option<String> {
+    if !(500..=5000).contains(&elapsed) {
+        return None;
+    }
+    let rows = disk_observations(a, b)?;
+    let mut values = Vec::new();
+    for r in rows.iter().take(8) {
+        values.push(format!(r#"{{"read_operations_delta":{},"write_operations_delta":{},"read_bytes_delta":{},"write_bytes_delta":{},"read_bytes_per_second_estimate":{},"write_bytes_per_second_estimate":{},"read_time_ms_delta":{},"write_time_ms_delta":{},"read_time_per_completion_us_estimate":{},"write_time_per_completion_us_estimate":{},"io_busy_ms_delta":{},"busy_bp_estimate":{},"weighted_io_ms_delta":{},"mean_inflight_milli_estimate":{},"second_inflight":{}}}"#,r.reads,r.writes,r.read_bytes,r.write_bytes,r.read_bytes*1000/elapsed,r.write_bytes*1000/elapsed,r.read_ms,r.write_ms,ratio(r.read_ms,r.reads,1000),ratio(r.write_ms,r.writes,1000),r.busy_ms,r.busy_ms*10000/elapsed,r.weighted_ms,r.weighted_ms*1000/elapsed,r.inflight));
+    }
+    Some(format!(
+        r#"{{"schema":1,"scope":"visible_block_device_rows","requested_interval_ms":500,"elapsed_ms":{elapsed},"rows_observed":{},"active_rows":{},"rows_reported":{},"rows_omitted":{},"ranked_by":"read_write_bytes_delta_descending","rows":[{}],"layered_devices_may_double_count":true,"physical_device_throughput_verified":false,"physical_device_utilization_verified":false,"device_identity_verified":false,"identity_included":false,"cross_sample_row_linkage_supported":false,"atomic_snapshot":false,"external_command_used":false,"io_generated":false}}"#,
+        a.len(),
+        rows.len(),
+        values.len(),
+        rows.len() - values.len(),
+        values.join(",")
+    ))
+}
+pub fn disk_performance() -> Option<String> {
+    let a = disk_rows(&read("/proc/diskstats")?)?;
+    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(500));
+    let b = disk_rows(&read("/proc/diskstats")?)?;
+    disk_performance_report(&a, &b, interval(start)?)
 }
 fn disk_delta(a: &Disk, b: &Disk) -> Option<[u128; 4]> {
     if a.keys().ne(b.keys()) {
@@ -250,6 +335,54 @@ mod tests {
     fn disk_malformed() {
         assert!(disks("8 0 a 1 2").is_none());
         assert!(disks(&format!("{}{}", disk("a", 1), disk("b", 1))).is_none());
+    }
+    #[test]
+    fn performance_arithmetic_and_order() {
+        let a =
+            disk_rows("8 0 private-a 0 0 0 0 0 0 0 0 2 0 0\n8 1 private-b 0 0 0 0 0 0 0 0 0 0 0\n")
+                .unwrap();
+        let b = disk_rows(
+            "8 0 private-a 2 0 4 10 1 0 2 7 0 250 750\n8 1 private-b 0 0 0 0 1 0 10 3 1 100 150\n",
+        )
+        .unwrap();
+        let r = disk_observations(&a, &b).unwrap();
+        assert_eq!(r[0].bytes, 5120);
+        assert_eq!(r[1].bytes, 3072);
+        let s = disk_performance_report(&a, &b, 500).unwrap();
+        for f in [
+            r#""read_time_per_completion_us_estimate":5000"#,
+            r#""busy_bp_estimate":5000"#,
+            r#""mean_inflight_milli_estimate":1500"#,
+            r#""write_time_per_completion_us_estimate":7000"#,
+        ] {
+            assert!(s.contains(f), "{f}");
+        }
+        assert!(!s.contains("private-"));
+        assert!(disk_performance_report(&a, &b, 499).is_none());
+        assert!(disk_observations(&b, &a).is_none());
+    }
+    #[test]
+    fn performance_limits_and_layout() {
+        let a = disk_rows("8 0 a 0 0 0 0 0 0 0 0 0 0 0\n").unwrap();
+        let b = disk_rows("8 0 a 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n").unwrap();
+        assert!(disk_observations(&a, &b).is_none());
+        assert!(disk_observations(&a, &a).unwrap().is_empty());
+        assert_eq!(ratio(1, 0, 1000), "null");
+        let before = (0..10)
+            .map(|i| format!("8 {i} a{i} 0 0 0 0 0 0 0 0 0 0 0\n"))
+            .collect::<Vec<_>>()
+            .join("");
+        let after = (0..10)
+            .map(|i| format!("8 {i} a{i} 1 0 1 1 0 0 0 0 0 1 1\n"))
+            .collect::<Vec<_>>()
+            .join("");
+        let s = disk_performance_report(
+            &disk_rows(&before).unwrap(),
+            &disk_rows(&after).unwrap(),
+            500,
+        )
+        .unwrap();
+        assert!(s.contains(r#""rows_reported":8,"rows_omitted":2"#));
     }
     const M:&str="1 0 8:1 / / rw,relatime - ext4 /dev/private rw\n2 1 0:2 / /private\\040path ro,nosuid,nodev,noexec - tmpfs tmpfs rw\n";
     #[test]

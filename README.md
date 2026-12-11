@@ -76,3 +76,5 @@ See [Candidate evidence assessment](docs/CANDIDATE-EVIDENCE.md) for the fail-clo
 See [independent SBOM schema validation](docs/SBOM-SCHEMA.md) for pinned official CycloneDX 1.6 validation.
 
 See [Pulse process resources](docs/PROCESS-RESOURCES.md) for aggregate process memory and interval CPU ticks.
+
+See [StorageCore disk performance](docs/DISK-PERFORMANCE.md) for anonymous ranked block-row observations.

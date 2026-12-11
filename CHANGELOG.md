@@ -166,3 +166,7 @@ Add bounded process resource observations with churn and partial-coverage accoun
 ## Pulse normalized resource units
 
 Add native tick/page parameters, checked aggregate RSS bytes, CPU time and one-core-equivalent estimates without altering raw counters or scope.
+
+## StorageCore disk performance
+
+Add anonymous bounded block-row performance observations, sharing the existing parser.

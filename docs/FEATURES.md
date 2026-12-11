@@ -82,3 +82,5 @@ UpdateFlow: bounded native committed dpkg status summary; explicit legacy adapte
 ServiceFlow native direct service-named cgroup evidence; not systemd manager state parity.
 
 Pulse aggregate visible process memory and comparable interval CPU tick evidence.
+
+StorageCore anonymous ranked disk performance, completion-time and queue-depth estimates.
