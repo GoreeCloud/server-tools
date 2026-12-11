@@ -146,3 +146,7 @@ Add pinned offline CycloneDX Draft 7 validation and negative fixtures.
 ## Required independent SBOM schema CI
 
 Require pinned isolated validator and official structural validation before protected Linux builds.
+
+## Native ARM64 runtime verification
+
+Add native hosted ARM64 build, architecture and Linux regression checks as a prerequisite of required verification.
