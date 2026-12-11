@@ -138,3 +138,7 @@ Add exact upstream notice collection, locked file-set check and strict unsigned 
 ## Candidate evidence assessment
 
 Add read-only qualification report with exact-revision comparisons, fresh explicit advisory evidence and fixed unresolved release gates.
+
+## Independent SBOM schema validation
+
+Add pinned offline CycloneDX Draft 7 validation and negative fixtures.
