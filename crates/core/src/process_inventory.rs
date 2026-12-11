@@ -164,7 +164,44 @@ mod linux {
         })
     }
     type Resources = BTreeMap<u32, Option<Resource>>;
-    fn resource_report(first: &Resources, second: &Resources, elapsed: u128) -> Option<String> {
+    #[derive(Clone, Copy)]
+    struct Units {
+        page_bytes: u64,
+        ticks_per_second: u64,
+    }
+    impl Units {
+        fn new(page_bytes: u64, ticks_per_second: u64) -> Option<Self> {
+            if !(512..=1024 * 1024).contains(&page_bytes)
+                || !page_bytes.is_power_of_two()
+                || !(1..=1_000_000).contains(&ticks_per_second)
+            {
+                return None;
+            }
+            Some(Self {
+                page_bytes,
+                ticks_per_second,
+            })
+        }
+        fn rss_bytes(self, pages: u64) -> Option<u64> {
+            pages.checked_mul(self.page_bytes)
+        }
+        fn cpu(self, ticks: u64, elapsed: u128) -> Option<(u64, u64)> {
+            if !(500..=5000).contains(&elapsed) {
+                return None;
+            }
+            let ticks = u128::from(ticks);
+            let hz = u128::from(self.ticks_per_second);
+            let ns = u64::try_from(ticks * 1_000_000_000 / hz).ok()?;
+            let bp = u64::try_from(ticks * 10_000_000 / (hz * elapsed)).ok()?;
+            Some((ns, bp))
+        }
+    }
+    fn resource_report(
+        first: &Resources,
+        second: &Resources,
+        elapsed: u128,
+        units: Units,
+    ) -> Option<String> {
         if !(500..=5000).contains(&elapsed) || first.is_empty() || second.is_empty() {
             return None;
         }
@@ -211,13 +248,26 @@ mod linux {
         } else {
             ticks.to_string()
         };
+        let rss_bytes = units.rss_bytes(rss)?;
+        let (cpu_ns, cpu_bp) = if comparable == 0 {
+            ("null".to_owned(), "null".to_owned())
+        } else {
+            let (ns, bp) = units.cpu(ticks, elapsed)?;
+            (ns.to_string(), bp.to_string())
+        };
         Some(format!(
-            r#"{{"schema":1,"scope":"visible_procfs_process_leaders","state":"{state}","requested_interval_ms":500,"scan_start_interval_ms":{elapsed},"first_visible":{},"second_visible":{},"first_observed":{first_observed},"second_observed":{second_observed},"first_unavailable":{first_unavailable},"second_unavailable":{second_unavailable},"first_unmatched":{first_unmatched},"second_unmatched":{second_unmatched},"matched_pid_start_ticks":{matched},"comparable_cpu_entries":{comparable},"regressed_cpu_entries":{regressed},"cpu_ticks_delta":{delta},"second_rss_pages_sum":{rss},"second_virtual_bytes_sum":{virtual_bytes},"shared_memory_may_double_count":true,"rss_approximate":true,"atomic_snapshot":false,"complete_host_visibility_verified":false,"process_identity_authenticated":false,"process_identifiers_included":false,"command_lines_read":false,"environment_read":false,"external_command_used":false}}"#,
+            r#"{{"schema":1,"scope":"visible_procfs_process_leaders","state":"{state}","requested_interval_ms":500,"scan_start_interval_ms":{elapsed},"first_visible":{},"second_visible":{},"first_observed":{first_observed},"second_observed":{second_observed},"first_unavailable":{first_unavailable},"second_unavailable":{second_unavailable},"first_unmatched":{first_unmatched},"second_unmatched":{second_unmatched},"matched_pid_start_ticks":{matched},"comparable_cpu_entries":{comparable},"regressed_cpu_entries":{regressed},"cpu_ticks_delta":{delta},"clock_ticks_per_second":{},"page_size_bytes":{},"comparable_cpu_time_ns":{cpu_ns},"one_core_equivalent_bp_estimate":{cpu_bp},"cpu_estimate_uses_scan_start_interval":true,"whole_host_cpu_utilization_verified":false,"second_rss_pages_sum":{rss},"second_rss_bytes_sum":{rss_bytes},"second_virtual_bytes_sum":{virtual_bytes},"shared_memory_may_double_count":true,"rss_approximate":true,"atomic_snapshot":false,"complete_host_visibility_verified":false,"process_identity_authenticated":false,"process_identifiers_included":false,"command_lines_read":false,"environment_read":false,"external_command_used":false}}"#,
             first.len(),
-            second.len()
+            second.len(),
+            units.ticks_per_second,
+            units.page_bytes
         ))
     }
     pub fn resources() -> Option<String> {
+        let units = Units::new(
+            u64::try_from(rustix::param::page_size()).ok()?,
+            rustix::param::clock_ticks_per_second(),
+        )?;
         let root = proc_root()?;
         let start = std::time::Instant::now();
         let first = scan(&root, resource)?;
@@ -227,11 +277,39 @@ mod linux {
             return None;
         }
         let second = scan(&root, resource)?;
-        resource_report(&first, &second, elapsed)
+        resource_report(&first, &second, elapsed, units)
     }
     #[cfg(test)]
     mod tests {
         use super::*;
+        fn test_units() -> Units {
+            Units::new(4096, 100).unwrap()
+        }
+        #[test]
+        fn normalized_units() {
+            let u = test_units();
+            assert_eq!(u.rss_bytes(3), Some(12288));
+            assert_eq!(u.cpu(50, 500), Some((500_000_000, 10_000)));
+            assert_eq!(u.cpu(150, 500), Some((1_500_000_000, 30_000)));
+            assert_eq!(u.cpu(0, 500), Some((0, 0)));
+            assert_eq!(Units::new(65536, 250).unwrap().rss_bytes(3), Some(196608));
+            assert_eq!(
+                Units::new(4096, 300).unwrap().cpu(1, 501),
+                Some((3_333_333, 66))
+            );
+            assert!(u.cpu(u64::MAX, 500).is_none());
+            assert!(u.rss_bytes(u64::MAX).is_none());
+            assert!(u.cpu(1, 0).is_none());
+            for (p, h) in [
+                (0, 100),
+                (4095, 100),
+                (4096, 0),
+                (4096, u64::MAX),
+                (u64::MAX, 100),
+            ] {
+                assert!(Units::new(p, h).is_none());
+            }
+        }
         fn resource_row(
             start: &str,
             user: &str,
@@ -288,10 +366,13 @@ mod linux {
                 (5, Some(b)),
                 (6, None),
             ]);
-            let s = resource_report(&first, &second, 500).unwrap();
+            let s = resource_report(&first, &second, 500, test_units()).unwrap();
             for field in [
                 r#""state":"partial""#,
                 r#""cpu_ticks_delta":5"#,
+                r#""comparable_cpu_time_ns":50000000"#,
+                r#""one_core_equivalent_bp_estimate":1000"#,
+                r#""second_rss_bytes_sum":32768"#,
                 r#""matched_pid_start_ticks":2"#,
                 r#""comparable_cpu_entries":1"#,
                 r#""regressed_cpu_entries":1"#,
@@ -302,9 +383,11 @@ mod linux {
             ] {
                 assert!(s.contains(field), "{field}");
             }
-            assert!(resource_report(&first, &second, 499).is_none());
-            assert!(resource_report(&first, &second, 5001).is_none());
-            assert!(resource_report(&first, &BTreeMap::from([(1, None)]), 500).is_none());
+            assert!(resource_report(&first, &second, 499, test_units()).is_none());
+            assert!(resource_report(&first, &second, 5001, test_units()).is_none());
+            assert!(
+                resource_report(&first, &BTreeMap::from([(1, None)]), 500, test_units()).is_none()
+            );
         }
         #[test]
         fn resource_no_match_and_overflow() {
@@ -316,18 +399,24 @@ mod linux {
             };
             let first = BTreeMap::from([(1, Some(a))]);
             let second = BTreeMap::from([(2, Some(a))]);
-            assert!(resource_report(&first, &second, 500)
+            assert!(resource_report(&first, &second, 500, test_units())
                 .unwrap()
                 .contains(r#""cpu_ticks_delta":null"#));
+            let no_match = resource_report(&first, &second, 500, test_units()).unwrap();
+            assert!(no_match.contains(r#""comparable_cpu_time_ns":null"#));
+            assert!(no_match.contains(r#""one_core_equivalent_bp_estimate":null"#));
             let max = Resource {
                 rss_pages: u64::MAX,
                 ..a
             };
-            assert!(
-                resource_report(&first, &BTreeMap::from([(1, Some(max)), (2, Some(a))]), 500)
-                    .is_none()
-            );
-            assert!(resource_report(&first, &first, 500)
+            assert!(resource_report(
+                &first,
+                &BTreeMap::from([(1, Some(max)), (2, Some(a))]),
+                500,
+                test_units()
+            )
+            .is_none());
+            assert!(resource_report(&first, &first, 500, test_units())
                 .unwrap()
                 .contains(r#""state":"observed""#));
         }
