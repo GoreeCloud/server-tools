@@ -1,4 +1,5 @@
 //! Bounded private historical snapshots, with unsigned per-record integrity.
+pub mod storage_tiers;
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::{admin, bounded_read, readiness::sha256, snapshot, tasks::PrivateDir};
