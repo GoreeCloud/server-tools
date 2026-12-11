@@ -33,16 +33,21 @@ def _public_key(raw):
     return raw
 
 
-def verify(manifest, signature, public_key, manifest_pin, key_pin, binary_dir):
-    for pin in (manifest_pin, key_pin):
-        require(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin),
-                "invalid independently retained digest")
-    raw = manifests.read_bytes(manifest)
-    key = _public_key(manifests.read_bytes(public_key, 128))
-    sig = manifests.read_bytes(signature, 16384)
-    require(hmac.compare_digest(_sha(raw), manifest_pin)
-            and hmac.compare_digest(_sha(key), key_pin), "independent digest mismatch")
-    data = manifests.decode(raw)
+def _verify_signature(raw, sig, key):
+    # OpenSSH is the cryptographic authority. Refuse ambiguous transport
+    # encodings before invoking it; do not interpret signature internals.
+    lines = sig.split(b"\n")
+    require(len(lines) >= 4 and lines[0] == b"-----BEGIN SSH SIGNATURE-----"
+            and lines[-2:] == [b"-----END SSH SIGNATURE-----", b""]
+            and all(re.fullmatch(rb"[A-Za-z0-9+/=]+", line) for line in lines[1:-2]),
+            "invalid SSHSIG armor")
+    encoded = b"".join(lines[1:-2])
+    try:
+        decoded = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        raise ValueError("invalid SSHSIG encoding") from None
+    require(decoded.startswith(b"SSHSIG") and base64.b64encode(decoded) == encoded,
+            "noncanonical SSHSIG encoding")
     # Verify the exact signed bytes rather than reconstructed JSON.
     with tempfile.TemporaryDirectory(prefix="gc-build-signature-") as tmp:
         root = Path(tmp)
@@ -57,6 +62,18 @@ def verify(manifest, signature, public_key, manifest_pin, key_pin, binary_dir):
             input=raw, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             timeout=10, env={"PATH":"/usr/bin:/bin", "HOME":tmp, "LC_ALL":"C"})
         require(result.returncode == 0, "signature refused")
+
+def verify(manifest, signature, public_key, manifest_pin, key_pin, binary_dir):
+    for pin in (manifest_pin, key_pin):
+        require(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin),
+                "invalid independently retained digest")
+    raw = manifests.read_bytes(manifest)
+    key = _public_key(manifests.read_bytes(public_key, 128))
+    sig = manifests.read_bytes(signature, 16384)
+    require(hmac.compare_digest(_sha(raw), manifest_pin)
+            and hmac.compare_digest(_sha(key), key_pin), "independent digest mismatch")
+    data = manifests.decode(raw)
+    _verify_signature(raw, sig, key)
     root = Path(binary_dir)
     require(root.is_dir() and root.resolve() == root.absolute(), "unsafe binary directory")
     require(builds.binary_manifest(root, data["target"]) == data["binary_manifests"],
