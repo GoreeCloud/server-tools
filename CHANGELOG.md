@@ -170,3 +170,7 @@ Add native tick/page parameters, checked aggregate RSS bytes, CPU time and one-c
 ## StorageCore disk performance
 
 Add anonymous bounded block-row performance observations, sharing the existing parser.
+
+## Pulse multi-resource pressure
+
+Add bounded PSI interval evidence and advisory co-observation accounting.

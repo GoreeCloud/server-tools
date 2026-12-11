@@ -573,3 +573,188 @@ mod network_tests {
         }
     }
 }
+
+#[derive(Clone, Copy)]
+struct PressureRow {
+    averages: [u64; 3],
+    total: u64,
+}
+#[derive(Clone, Copy)]
+struct Pressure {
+    some: PressureRow,
+    full: Option<PressureRow>,
+}
+fn pressure_rows(text: &str, cpu: bool) -> Option<Pressure> {
+    fn row(w: &[&str]) -> Option<PressureRow> {
+        if w.len() != 4 {
+            return None;
+        }
+        let mut averages = [0; 3];
+        for (i, key) in ["avg10=", "avg60=", "avg300="].iter().enumerate() {
+            let value = w[i].strip_prefix(key)?;
+            integer(value.split_once('.')?.0)?;
+            averages[i] = crate::diagnostics::decimal_bp(value)?;
+            if averages[i] > 10000 {
+                return None;
+            }
+        }
+        Some(PressureRow {
+            averages,
+            total: integer(w[3].strip_prefix("total=")?)?,
+        })
+    }
+    let mut lines = text.lines();
+    let first = lines.next()?.split_ascii_whitespace().collect::<Vec<_>>();
+    if first.first() != Some(&"some") {
+        return None;
+    }
+    let some = row(&first[1..])?;
+    let full = match lines.next() {
+        Some(line) => {
+            let w = line.split_ascii_whitespace().collect::<Vec<_>>();
+            if w.first() != Some(&"full") {
+                return None;
+            }
+            Some(row(&w[1..])?)
+        }
+        None if cpu => None,
+        None => return None,
+    };
+    if lines.next().is_some() {
+        return None;
+    }
+    Some(Pressure { some, full })
+}
+fn pressure_delta(a: Pressure, b: Pressure, us: u128, cpu: bool) -> Option<(String, bool)> {
+    if !(500_000..=5_000_000).contains(&us) || a.full.is_some() != b.full.is_some() {
+        return None;
+    }
+    let some = b.some.total.checked_sub(a.some.total)?;
+    let full = if cpu {
+        None
+    } else {
+        let d = b.full?.total.checked_sub(a.full?.total)?;
+        if d > some {
+            return None;
+        }
+        Some(d)
+    };
+    let line = |r: PressureRow, delta: u64| {
+        format!(
+            r#"{{"avg10_bp":{},"avg60_bp":{},"avg300_bp":{},"stall_us_delta":{delta},"interval_bp_estimate":{},"avg10_state":"{}"}}"#,
+            r.averages[0],
+            r.averages[1],
+            r.averages[2],
+            u128::from(delta) * 10000 / us,
+            crate::diagnostics::pressure_level(r.averages[0])
+        )
+    };
+    let full_json = match full {
+        Some(d) => line(b.full?, d),
+        None => "null".into(),
+    };
+    Some((
+        format!(
+            r#"{{"elapsed_us":{us},"some":{},"full":{full_json}}}"#,
+            line(b.some, some)
+        ),
+        some > 0,
+    ))
+}
+pub fn pressure_sample() -> Option<String> {
+    const PATHS: [&str; 3] = [
+        "/proc/pressure/cpu",
+        "/proc/pressure/memory",
+        "/proc/pressure/io",
+    ];
+    let scan = || {
+        std::array::from_fn::<_, 3, _>(|i| {
+            let start = Instant::now();
+            let p = pressure_rows(&read(PATHS[i])?, i == 0)?;
+            Some((p, start))
+        })
+    };
+    let first = scan();
+    std::thread::sleep(Duration::from_millis(500));
+    let second = scan();
+    let mut fields = Vec::new();
+    let mut observed = 0;
+    let mut active = 0;
+    for (i, name) in ["cpu", "memory", "io"].iter().enumerate() {
+        let result = (|| {
+            let (a, t) = first[i]?;
+            let (b, u) = second[i]?;
+            pressure_delta(a, b, u.checked_duration_since(t)?.as_micros(), i == 0)
+        })();
+        if let Some((json, stalled)) = result {
+            observed += 1;
+            active += usize::from(stalled);
+            fields.push(format!(r#""{name}":{json}"#));
+        } else {
+            fields.push(format!(r#""{name}":null"#));
+        }
+    }
+    if observed == 0 {
+        return None;
+    }
+    let coverage = if observed == 3 {
+        "complete_sources"
+    } else {
+        "partial"
+    };
+    Some(format!(
+        r#"{{"schema":1,"scope":"visible_system_psi","policy":"pulse-preview-v1","requested_pause_ms":500,"coverage":"{coverage}","sources_observed":{observed},"sources_with_some_stall_delta":{active},"multiple_sources_with_stall_delta":{},"resources":{{{}}},"cpu_full_supported":false,"intervals_sequential":true,"simultaneous_stall_verified":false,"causality_verified":false,"cgroup_budget_assessed":false,"identity_included":false,"external_command_used":false,"remediation_performed":false}}"#,
+        active >= 2,
+        fields.join(",")
+    ))
+}
+
+#[cfg(test)]
+mod pressure_tests {
+    use super::*;
+    const A:&str="some avg10=5.00 avg60=2.00 avg300=0.00 total=100\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=30\n";
+    #[test]
+    fn pressure_known() {
+        let a = pressure_rows(A, false).unwrap();
+        let b = pressure_rows(
+            &A.replace("total=100", "total=50100")
+                .replace("total=30", "total=10030"),
+            false,
+        )
+        .unwrap();
+        let (s, active) = pressure_delta(a, b, 500000, false).unwrap();
+        assert!(active);
+        assert!(s.contains(
+            r#""stall_us_delta":50000,"interval_bp_estimate":1000,"avg10_state":"warning""#
+        ));
+        assert!(s.contains(r#""stall_us_delta":10000,"interval_bp_estimate":200"#));
+        assert!(pressure_delta(a, b, 500000, true)
+            .unwrap()
+            .0
+            .contains(r#""full":null"#));
+        assert!(!pressure_delta(a, a, 500000, false).unwrap().1);
+        assert!(pressure_delta(b, a, 500000, false).is_none());
+        assert!(pressure_delta(a, b, 499999, false).is_none());
+        assert!(pressure_delta(a, b, 5000001, false).is_none());
+    }
+    #[test]
+    fn pressure_bad() {
+        for s in [
+            "",
+            "some avg10=1.00 avg60=2.00 avg300=0.00 total=1\n",
+            &A.replace("5.00", "100.01"),
+            &A.replace("5.00", "05.00"),
+            &A.replace("total=100", "total=01"),
+            &A.replace("avg60", "avg10"),
+            &format!("{A}{A}"),
+        ] {
+            assert!(pressure_rows(s, false).is_none());
+        }
+        let a = pressure_rows(A, false).unwrap();
+        let b = pressure_rows(&A.replace("total=30", "total=31"), false).unwrap();
+        assert!(pressure_delta(a, b, 500000, false).is_none());
+        let cpu = pressure_rows(A.lines().next().unwrap(), true).unwrap();
+        assert!(pressure_delta(cpu, a, 500000, true).is_none());
+        assert!(pressure_delta(cpu, cpu, 500000, true).is_some());
+    }
+}

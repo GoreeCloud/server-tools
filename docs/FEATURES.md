@@ -84,3 +84,5 @@ ServiceFlow native direct service-named cgroup evidence; not systemd manager sta
 Pulse aggregate visible process memory and comparable interval CPU tick evidence.
 
 StorageCore anonymous ranked disk performance, completion-time and queue-depth estimates.
+
+Pulse and ResourceIQ: native CPU, memory and I/O pressure interval observations.

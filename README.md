@@ -78,3 +78,5 @@ See [independent SBOM schema validation](docs/SBOM-SCHEMA.md) for pinned officia
 See [Pulse process resources](docs/PROCESS-RESOURCES.md) for aggregate process memory and interval CPU ticks.
 
 See [StorageCore disk performance](docs/DISK-PERFORMANCE.md) for anonymous ranked block-row observations.
+
+See [Pulse pressure evidence](docs/PRESSURE.md) for multi-resource stall observations.

@@ -9,7 +9,7 @@ fn read(path: &str) -> Option<String> {
     bounded_read(File::open(path).ok()?).ok()
 }
 
-fn decimal_bp(value: &str) -> Option<u64> {
+pub(crate) fn decimal_bp(value: &str) -> Option<u64> {
     let (whole, frac) = value.split_once('.')?;
     if whole.is_empty()
         || frac.len() != 2
@@ -70,7 +70,7 @@ fn mem_level(bp: u64) -> &'static str {
     }
 }
 
-fn pressure_level(bp: u64) -> &'static str {
+pub(crate) fn pressure_level(bp: u64) -> &'static str {
     if bp >= 2000 {
         "critical"
     } else if bp >= 500 {
