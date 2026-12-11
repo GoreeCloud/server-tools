@@ -20,6 +20,13 @@ try:
     assert d["matched_pid_start_ticks"]==d["comparable_cpu_entries"]+d["regressed_cpu_entries"]
     assert d["comparable_cpu_entries"]>0 and d["cpu_ticks_delta"]>=0
     assert d["second_rss_pages_sum"]>=rss and d["second_virtual_bytes_sum"]>=virtual
+    assert d["clock_ticks_per_second"]==os.sysconf("SC_CLK_TCK")
+    assert d["page_size_bytes"]==os.sysconf("SC_PAGE_SIZE")
+    ticks=d["cpu_ticks_delta"]; hz=d["clock_ticks_per_second"]
+    assert d["comparable_cpu_time_ns"]==ticks*1_000_000_000//hz
+    assert d["one_core_equivalent_bp_estimate"]==ticks*10_000_000//(hz*d["scan_start_interval_ms"])
+    assert d["second_rss_bytes_sum"]==d["second_rss_pages_sum"]*d["page_size_bytes"]
+    assert d["cpu_estimate_uses_scan_start_interval"] and not d["whole_host_cpu_utilization_verified"]
     assert d["shared_memory_may_double_count"] and d["rss_approximate"]
     for field in ("atomic_snapshot","complete_host_visibility_verified","process_identity_authenticated","process_identifiers_included","command_lines_read","environment_read","external_command_used"):
         assert d[field] is False

@@ -162,3 +162,7 @@ Record independent AMD64 and ARM64 Cargo release and development tree membership
 ## Pulse process resource evidence
 
 Add bounded process resource observations with churn and partial-coverage accounting.
+
+## Pulse normalized resource units
+
+Add native tick/page parameters, checked aggregate RSS bytes, CPU time and one-core-equivalent estimates without altering raw counters or scope.
