@@ -9,9 +9,14 @@ jobs:
   verify:
     name: Rust Linux verification
     needs: arm64
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Require successful ARM64 verification
+        env:
+          ARM_RESULT: ${{ needs.arm64.result }}
+        run: test "$ARM_RESULT" = success
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -63,7 +68,8 @@ jobs:
           persist-credentials: false
       - run: test "$(uname -s)" = Linux && test "$(uname -m)" = aarch64
       - run: rustup toolchain install 1.85.0 --profile minimal --component rustfmt --component clippy
-      - run: test "$(rustc +1.85.0 -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux-gnu
+      - run: |
+          test "$(rustc +1.85.0 -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux-gnu
       - run: cargo +1.85.0 fetch --locked
       - run: python3 -B tools/release_evidence.py check
       - run: cargo +1.85.0 fmt --all -- --check
