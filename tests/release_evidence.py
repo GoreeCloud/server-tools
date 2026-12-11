@@ -34,3 +34,23 @@ assert {d["ref"] for d in bom["dependencies"]}==refs
 assert all(set(d["dependsOn"])<=refs for d in bom["dependencies"])
 assert not inv["candidate_qualified"] and not inv["vulnerability_scan_performed"]
 print("Release evidence: corruption, extra files, symlink, traversal, SBOM graph checks passed")
+
+assert inv["schema"]==2 and inv["targets"]==list(m.TARGETS)
+assert inv["tree_edges"]=={"tree":"normal,build,dev","release_tree":"normal,build"}
+by_ref={c["bom-ref"]:c for c in bom["components"]}
+by_ref[bom["metadata"]["component"]["bom-ref"]]=bom["metadata"]["component"]
+for package in inv["packages"]:
+    props={p["name"]:p["value"] for p in by_ref[package["purl"]]["properties"]}
+    for arch in m.TARGETS.values():
+        assert type(package[f"in_linux_{arch}_tree"]) is bool
+        assert type(package[f"in_linux_{arch}_release_tree"]) is bool
+        assert not package[f"in_linux_{arch}_release_tree"] or package[f"in_linux_{arch}_tree"]
+        for scope in ("tree","release_tree"):
+            assert props[f"goreecloud:linux-{arch}-{scope.replace('_','-')}"]==str(package[f"in_linux_{arch}_{scope}"]).lower()
+fixture={("fixture","1.0"):{}}
+assert m.parse_tree("fixture v1.0\n\nfixture v1.0 (*)\n",fixture)=={("fixture","1.0")}
+for bad in ("","unknown v1.0\n","fixture v2.0\n","fixture v1.0 unexpected\n"):
+    reject(lambda:m.parse_tree(bad,fixture))
+# Exercise actual independent Cargo tree collection for every target/scope.
+assert m.generate()==inv
+print("Dual-target release/development tree membership and malformed-tree fixtures passed")
