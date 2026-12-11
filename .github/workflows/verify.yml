@@ -18,6 +18,8 @@ jobs:
       - run: cargo +1.85.0 fetch --locked
       - run: python3 -B tools/release_evidence.py check
       - run: python3 -B tests/release_evidence.py
+      - run: /usr/bin/python3 -B tests/sbom_ci.py
+      - run: /usr/bin/python3 -B tools/sbom_ci.py --fetch-public-validation-inputs
       - run: python3 -B tests/release_guard.py
       - run: python3 -B tools/license_notices.py check
       - run: python3 -B tests/release_notices.py

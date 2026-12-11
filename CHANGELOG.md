@@ -142,3 +142,7 @@ Add read-only qualification report with exact-revision comparisons, fresh explic
 ## Independent SBOM schema validation
 
 Add pinned offline CycloneDX Draft 7 validation and negative fixtures.
+
+## Required independent SBOM schema CI
+
+Require pinned isolated validator and official structural validation before protected Linux builds.
