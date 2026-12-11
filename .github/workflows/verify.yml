@@ -47,6 +47,7 @@ jobs:
       - run: python3 tests/sampling.py target/debug/gc-server
       - run: python3 tests/filesystem.py target/debug/gc-server
       - run: python3 tests/process_inventory.py target/debug/gc-server
+      - run: python3 tests/process_resources.py target/debug/gc-server
       - run: python3 tests/private_state.py target/debug/gc-server
       - run: python3 tests/agent.py target/debug/gc-serverd
       - run: python3 tests/network_rate.py target/debug/gc-server
@@ -94,6 +95,7 @@ jobs:
       - run: python3 tests/sampling.py target/debug/gc-server
       - run: python3 tests/filesystem.py target/debug/gc-server
       - run: python3 tests/process_inventory.py target/debug/gc-server
+      - run: python3 tests/process_resources.py target/debug/gc-server
       - run: python3 tests/private_state.py target/debug/gc-server
       - run: python3 tests/agent.py target/debug/gc-serverd
       - run: python3 tests/network_rate.py target/debug/gc-server

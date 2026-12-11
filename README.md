@@ -74,3 +74,5 @@ See [ReleaseGuard notices and comparison](docs/RELEASE-NOTICES.md) for third-par
 See [Candidate evidence assessment](docs/CANDIDATE-EVIDENCE.md) for the fail-closed alpha release report.
 
 See [independent SBOM schema validation](docs/SBOM-SCHEMA.md) for pinned official CycloneDX 1.6 validation.
+
+See [Pulse process resources](docs/PROCESS-RESOURCES.md) for aggregate process memory and interval CPU ticks.
