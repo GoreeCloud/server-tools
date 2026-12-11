@@ -174,3 +174,7 @@ Add anonymous bounded block-row performance observations, sharing the existing p
 ## Pulse multi-resource pressure
 
 Add bounded PSI interval evidence and advisory co-observation accounting.
+
+## ResourceIQ pressure advisory
+
+Add separate rolling/short-window evidence patterns, worst-known severity and incomplete-advisory handling without automatic action.

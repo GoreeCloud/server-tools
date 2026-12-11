@@ -13,7 +13,9 @@ after=read()
 assert r.returncode==0,(r.returncode,r.stdout,r.stderr)
 d=json.loads(r.stdout)
 assert set(d["resources"])==set(names)
-active=observed=0
+active=observed=nominal=elevated=worst=0
+labels=("normal","warning","critical")
+def severity(bp):return 2 if bp>=2000 else 1 if bp>=500 else 0
 for name,row in d["resources"].items():
     if row is None:continue
     observed+=1
@@ -29,12 +31,25 @@ for name,row in d["resources"].items():
         assert v["interval_bp_estimate"]==v["stall_us_delta"]*10000//us
         if name in before and name in after and kind in before[name] and kind in after[name] and after[name][kind]>=before[name][kind]:
             assert v["stall_us_delta"]<=after[name][kind]-before[name][kind]
+    rolling=severity(row["some"]["avg10_bp"])
+    interval=row["some"]["interval_bp_estimate"]
+    valid=interval<=10000
+    short=severity(interval) if valid else 0
+    level=max(rolling,short)
+    pattern=("both_windows_elevated" if rolling and short else "rolling_window_elevated" if rolling else "short_interval_elevated" if short else "neither_window_elevated") if valid else "interval_outside_nominal_range"
+    assert row["advisory"]=={"state":labels[level] if level or valid else "unknown","pattern":pattern,"interval_within_nominal_range":valid}
+    nominal+=valid
+    elevated+=level>0
+    worst=max(worst,level)
     active+=row["some"]["stall_us_delta"]>0
     if row["full"] is not None:assert row["full"]["stall_us_delta"]<=row["some"]["stall_us_delta"]
 assert observed==d["sources_observed"] and observed>0
 assert d["coverage"]==("complete_sources" if observed==3 else "partial")
 assert active==d["sources_with_some_stall_delta"]
 assert d["multiple_sources_with_stall_delta"]==(active>=2)
+complete=observed==nominal==3
+assert d["advisory"]=={"policy":"resourceiq-psi-preview-v1","state":labels[worst] if worst or complete else "unknown","complete":complete,"nominal_intervals":nominal,"elevated_sources":elevated,"root_cause_verified":False,"action_authorized":False}
+
 for field in ("cpu_full_supported","simultaneous_stall_verified","causality_verified","cgroup_budget_assessed","identity_included","external_command_used","remediation_performed"):assert d[field] is False
 assert subprocess.run([binary,"resource","pressure","/tmp"],capture_output=True,timeout=5).returncode==2
 print("PSI native interval arithmetic, coverage, policy and enclosing counters passed")

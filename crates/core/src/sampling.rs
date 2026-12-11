@@ -625,7 +625,53 @@ fn pressure_rows(text: &str, cpu: bool) -> Option<Pressure> {
     }
     Some(Pressure { some, full })
 }
-fn pressure_delta(a: Pressure, b: Pressure, us: u128, cpu: bool) -> Option<(String, bool)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Attention {
+    Normal,
+    Warning,
+    Critical,
+}
+fn attention(bp: u64) -> Attention {
+    match crate::diagnostics::pressure_level(bp) {
+        "critical" => Attention::Critical,
+        "warning" => Attention::Warning,
+        _ => Attention::Normal,
+    }
+}
+fn attention_label(a: Attention) -> &'static str {
+    match a {
+        Attention::Normal => "normal",
+        Attention::Warning => "warning",
+        Attention::Critical => "critical",
+    }
+}
+fn pressure_advisory(avg: u64, interval: u128) -> (Attention, &'static str, bool) {
+    let rolling = attention(avg);
+    if interval > 10000 {
+        return (rolling, "interval_outside_nominal_range", false);
+    }
+    let short = attention(interval as u64);
+    let pattern = match (rolling != Attention::Normal, short != Attention::Normal) {
+        (true, true) => "both_windows_elevated",
+        (true, false) => "rolling_window_elevated",
+        (false, true) => "short_interval_elevated",
+        (false, false) => "neither_window_elevated",
+    };
+    (rolling.max(short), pattern, true)
+}
+fn advisory_state(worst: Attention, complete: bool) -> &'static str {
+    if worst == Attention::Normal && !complete {
+        "unknown"
+    } else {
+        attention_label(worst)
+    }
+}
+fn pressure_delta(
+    a: Pressure,
+    b: Pressure,
+    us: u128,
+    cpu: bool,
+) -> Option<(String, bool, Attention, bool)> {
     if !(500_000..=5_000_000).contains(&us) || a.full.is_some() != b.full.is_some() {
         return None;
     }
@@ -653,12 +699,17 @@ fn pressure_delta(a: Pressure, b: Pressure, us: u128, cpu: bool) -> Option<(Stri
         Some(d) => line(b.full?, d),
         None => "null".into(),
     };
+    let (severity, pattern, interval_valid) =
+        pressure_advisory(b.some.averages[0], u128::from(some) * 10000 / us);
     Some((
         format!(
-            r#"{{"elapsed_us":{us},"some":{},"full":{full_json}}}"#,
-            line(b.some, some)
+            r#"{{"elapsed_us":{us},"some":{},"full":{full_json},"advisory":{{"state":"{}","pattern":"{pattern}","interval_within_nominal_range":{interval_valid}}}}}"#,
+            line(b.some, some),
+            advisory_state(severity, interval_valid)
         ),
         some > 0,
+        severity,
+        interval_valid,
     ))
 }
 pub fn pressure_sample() -> Option<String> {
@@ -680,13 +731,19 @@ pub fn pressure_sample() -> Option<String> {
     let mut fields = Vec::new();
     let mut observed = 0;
     let mut active = 0;
+    let mut worst = Attention::Normal;
+    let mut valid_intervals = 0;
+    let mut elevated = 0;
     for (i, name) in ["cpu", "memory", "io"].iter().enumerate() {
         let result = (|| {
             let (a, t) = first[i]?;
             let (b, u) = second[i]?;
             pressure_delta(a, b, u.checked_duration_since(t)?.as_micros(), i == 0)
         })();
-        if let Some((json, stalled)) = result {
+        if let Some((json, stalled, severity, valid)) = result {
+            worst = worst.max(severity);
+            valid_intervals += usize::from(valid);
+            elevated += usize::from(severity != Attention::Normal);
             observed += 1;
             active += usize::from(stalled);
             fields.push(format!(r#""{name}":{json}"#));
@@ -702,8 +759,10 @@ pub fn pressure_sample() -> Option<String> {
     } else {
         "partial"
     };
+    let advisory_complete = observed == 3 && valid_intervals == 3;
+    let overall = advisory_state(worst, advisory_complete);
     Some(format!(
-        r#"{{"schema":1,"scope":"visible_system_psi","policy":"pulse-preview-v1","requested_pause_ms":500,"coverage":"{coverage}","sources_observed":{observed},"sources_with_some_stall_delta":{active},"multiple_sources_with_stall_delta":{},"resources":{{{}}},"cpu_full_supported":false,"intervals_sequential":true,"simultaneous_stall_verified":false,"causality_verified":false,"cgroup_budget_assessed":false,"identity_included":false,"external_command_used":false,"remediation_performed":false}}"#,
+        r#"{{"schema":1,"scope":"visible_system_psi","policy":"pulse-preview-v1","requested_pause_ms":500,"coverage":"{coverage}","sources_observed":{observed},"sources_with_some_stall_delta":{active},"multiple_sources_with_stall_delta":{},"resources":{{{}}},"advisory":{{"policy":"resourceiq-psi-preview-v1","state":"{overall}","complete":{advisory_complete},"nominal_intervals":{valid_intervals},"elevated_sources":{elevated},"root_cause_verified":false,"action_authorized":false}},"cpu_full_supported":false,"intervals_sequential":true,"simultaneous_stall_verified":false,"causality_verified":false,"cgroup_budget_assessed":false,"identity_included":false,"external_command_used":false,"remediation_performed":false}}"#,
         active >= 2,
         fields.join(",")
     ))
@@ -722,7 +781,9 @@ mod pressure_tests {
             false,
         )
         .unwrap();
-        let (s, active) = pressure_delta(a, b, 500000, false).unwrap();
+        let (s, active, severity, valid) = pressure_delta(a, b, 500000, false).unwrap();
+        assert_eq!(severity, Attention::Warning);
+        assert!(valid);
         assert!(active);
         assert!(s.contains(
             r#""stall_us_delta":50000,"interval_bp_estimate":1000,"avg10_state":"warning""#
@@ -736,6 +797,37 @@ mod pressure_tests {
         assert!(pressure_delta(b, a, 500000, false).is_none());
         assert!(pressure_delta(a, b, 499999, false).is_none());
         assert!(pressure_delta(a, b, 5000001, false).is_none());
+    }
+    #[test]
+    fn advisory_windows_and_coverage() {
+        assert_eq!(
+            pressure_advisory(499, 499),
+            (Attention::Normal, "neither_window_elevated", true)
+        );
+        assert_eq!(
+            pressure_advisory(500, 499),
+            (Attention::Warning, "rolling_window_elevated", true)
+        );
+        assert_eq!(
+            pressure_advisory(0, 2000),
+            (Attention::Critical, "short_interval_elevated", true)
+        );
+        assert_eq!(
+            pressure_advisory(2000, 500),
+            (Attention::Critical, "both_windows_elevated", true)
+        );
+        assert_eq!(
+            pressure_advisory(0, 10001),
+            (Attention::Normal, "interval_outside_nominal_range", false)
+        );
+        assert_eq!(
+            pressure_advisory(2000, 10001),
+            (Attention::Critical, "interval_outside_nominal_range", false)
+        );
+        assert_eq!(advisory_state(Attention::Normal, false), "unknown");
+        assert_eq!(advisory_state(Attention::Normal, true), "normal");
+        assert_eq!(advisory_state(Attention::Warning, false), "warning");
+        assert_eq!(advisory_state(Attention::Critical, false), "critical");
     }
     #[test]
     fn pressure_bad() {
