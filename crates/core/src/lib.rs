@@ -136,6 +136,10 @@ pub struct Capability {
 
 pub const CAPABILITIES: &[Capability] = &[
     Capability {
+        id: "server.storage.performance",
+        command: "storage performance",
+    },
+    Capability {
         id: "server.process.resources",
         command: "process resources",
     },
