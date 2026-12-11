@@ -80,3 +80,5 @@ ProofOps: native bounded SHA-256 replaces the internal sha256sum adapter; existi
 UpdateFlow: bounded native committed dpkg status summary; explicit legacy adapter retained.
 
 ServiceFlow native direct service-named cgroup evidence; not systemd manager state parity.
+
+Pulse aggregate visible process memory and comparable interval CPU tick evidence.

@@ -1,8 +1,8 @@
 //! Privacy-minimized process inventory; no process names or identifiers emitted.
 #[cfg(target_os = "linux")]
 mod linux {
-    use rustix::fs::{open, openat, Dir, Mode, OFlags};
-    use std::{collections::BTreeSet, fs::File, io::Read};
+    use rustix::fs::{fstatfs, open, openat, Dir, Mode, OFlags};
+    use std::{collections::BTreeMap, fs::File, io::Read};
     const MAX_ENTRIES: usize = 8192;
     const MAX_PROCESSES: usize = 4096;
     fn parse_pid(s: &[u8]) -> Option<u32> {
@@ -10,7 +10,7 @@ mod linux {
         let n = t.parse::<u32>().ok()?;
         (n > 0 && n.to_string() == t).then_some(n)
     }
-    fn parse(bytes: &[u8], pid: u32) -> Option<(usize, u64)> {
+    fn tail(bytes: &[u8], pid: u32) -> Option<Vec<&str>> {
         let prefix = format!("{pid} (");
         if !bytes.starts_with(prefix.as_bytes()) || bytes.last() != Some(&b'\n') {
             return None;
@@ -21,7 +21,10 @@ mod linux {
             return None;
         }
         let tail = std::str::from_utf8(&bytes[end + 2..]).ok()?;
-        let parts: Vec<_> = tail.split_ascii_whitespace().collect();
+        Some(tail.split_ascii_whitespace().collect())
+    }
+    fn parse(bytes: &[u8], pid: u32) -> Option<(usize, u64)> {
+        let parts = tail(bytes, pid)?;
         if parts.len() < 20 {
             return None;
         }
@@ -76,13 +79,20 @@ mod linux {
             )
         }
     }
-    pub fn inspect() -> Option<String> {
-        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::DIRECTORY;
-        let root = open("/proc", flags, Mode::empty()).ok()?;
-        let mut iter = Dir::read_from(&root).ok()?;
-        let mut ids = BTreeSet::new();
-        let mut s = Summary::default();
-        for (idx, entry) in (&mut iter).enumerate() {
+    const FLAGS: OFlags = OFlags::RDONLY
+        .union(OFlags::CLOEXEC)
+        .union(OFlags::NOFOLLOW)
+        .union(OFlags::DIRECTORY);
+    fn proc_root() -> Option<File> {
+        let root = File::from(open("/proc", FLAGS, Mode::empty()).ok()?);
+        (fstatfs(&root).ok()?.f_type == 0x9fa0).then_some(root)
+    }
+    fn scan<T>(
+        root: &File,
+        parser: impl Fn(&[u8], u32) -> Option<T>,
+    ) -> Option<BTreeMap<u32, Option<T>>> {
+        let mut rows = BTreeMap::new();
+        for (idx, entry) in Dir::read_from(root).ok()?.enumerate() {
             if idx >= MAX_ENTRIES {
                 return None;
             }
@@ -91,11 +101,14 @@ mod linux {
             let Some(pid) = parse_pid(name.to_bytes()) else {
                 continue;
             };
-            if ids.len() >= MAX_PROCESSES || !ids.insert(pid) {
+            if rows.len() >= MAX_PROCESSES || rows.contains_key(&pid) {
                 return None;
             }
             let v = (|| {
-                let dir = openat(&root, name, flags, Mode::empty()).ok()?;
+                let dir = openat(root, name, FLAGS, Mode::empty()).ok()?;
+                if fstatfs(&dir).ok()?.f_type != 0x9fa0 {
+                    return None;
+                }
                 let fd = openat(
                     &dir,
                     "stat",
@@ -103,23 +116,221 @@ mod linux {
                     Mode::empty(),
                 )
                 .ok()?;
+                if fstatfs(&fd).ok()?.f_type != 0x9fa0 {
+                    return None;
+                }
                 let mut bytes = Vec::new();
                 File::from(fd).take(4097).read_to_end(&mut bytes).ok()?;
                 if bytes.len() > 4096 {
                     return None;
                 }
-                parse(&bytes, pid)
+                parser(&bytes, pid)
             })();
-            s.add(v)?;
+            rows.insert(pid, v);
         }
-        if s.seen == 0 {
+        if rows.is_empty() {
             return None;
         }
+        Some(rows)
+    }
+    pub fn inspect() -> Option<String> {
+        let mut s = Summary::default();
+        for v in scan(&proc_root()?, parse)?.into_values() {
+            s.add(v)?;
+        }
         Some(s.json())
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Resource {
+        start: u64,
+        ticks: u64,
+        virtual_bytes: u64,
+        rss_pages: u64,
+    }
+    fn resource(bytes: &[u8], pid: u32) -> Option<Resource> {
+        let parts = tail(bytes, pid)?;
+        if parts.len() < 22 {
+            return None;
+        }
+        fn number(s: &str) -> Option<u64> {
+            let n = s.parse::<u64>().ok()?;
+            (n.to_string() == s).then_some(n)
+        }
+        Some(Resource {
+            start: number(parts[19])?,
+            ticks: number(parts[11])?.checked_add(number(parts[12])?)?,
+            virtual_bytes: number(parts[20])?,
+            rss_pages: number(parts[21])?,
+        })
+    }
+    type Resources = BTreeMap<u32, Option<Resource>>;
+    fn resource_report(first: &Resources, second: &Resources, elapsed: u128) -> Option<String> {
+        if !(500..=5000).contains(&elapsed) || first.is_empty() || second.is_empty() {
+            return None;
+        }
+        let first_observed = first.values().flatten().count();
+        let second_observed = second.values().flatten().count();
+        if second_observed == 0 {
+            return None;
+        }
+        let (mut rss, mut virtual_bytes, mut ticks) = (0u64, 0u64, 0u64);
+        let (mut comparable, mut regressed, mut matched) = (0usize, 0usize, 0usize);
+        for (pid, v) in second {
+            let Some(v) = v else { continue };
+            rss = rss.checked_add(v.rss_pages)?;
+            virtual_bytes = virtual_bytes.checked_add(v.virtual_bytes)?;
+            if let Some(Some(old)) = first.get(pid) {
+                if old.start == v.start {
+                    matched += 1;
+                    if let Some(delta) = v.ticks.checked_sub(old.ticks) {
+                        ticks = ticks.checked_add(delta)?;
+                        comparable += 1;
+                    } else {
+                        regressed += 1;
+                    }
+                }
+            }
+        }
+        let first_unavailable = first.len() - first_observed;
+        let second_unavailable = second.len() - second_observed;
+        let first_unmatched = first_observed - matched;
+        let second_unmatched = second_observed - matched;
+        let state = if comparable > 0
+            && first_unavailable == 0
+            && second_unavailable == 0
+            && first_unmatched == 0
+            && second_unmatched == 0
+            && regressed == 0
+        {
+            "observed"
+        } else {
+            "partial"
+        };
+        let delta = if comparable == 0 {
+            "null".into()
+        } else {
+            ticks.to_string()
+        };
+        Some(format!(
+            r#"{{"schema":1,"scope":"visible_procfs_process_leaders","state":"{state}","requested_interval_ms":500,"scan_start_interval_ms":{elapsed},"first_visible":{},"second_visible":{},"first_observed":{first_observed},"second_observed":{second_observed},"first_unavailable":{first_unavailable},"second_unavailable":{second_unavailable},"first_unmatched":{first_unmatched},"second_unmatched":{second_unmatched},"matched_pid_start_ticks":{matched},"comparable_cpu_entries":{comparable},"regressed_cpu_entries":{regressed},"cpu_ticks_delta":{delta},"second_rss_pages_sum":{rss},"second_virtual_bytes_sum":{virtual_bytes},"shared_memory_may_double_count":true,"rss_approximate":true,"atomic_snapshot":false,"complete_host_visibility_verified":false,"process_identity_authenticated":false,"process_identifiers_included":false,"command_lines_read":false,"environment_read":false,"external_command_used":false}}"#,
+            first.len(),
+            second.len()
+        ))
+    }
+    pub fn resources() -> Option<String> {
+        let root = proc_root()?;
+        let start = std::time::Instant::now();
+        let first = scan(&root, resource)?;
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let elapsed = start.elapsed().as_millis();
+        if elapsed > 5000 {
+            return None;
+        }
+        let second = scan(&root, resource)?;
+        resource_report(&first, &second, elapsed)
     }
     #[cfg(test)]
     mod tests {
         use super::*;
+        fn resource_row(
+            start: &str,
+            user: &str,
+            system: &str,
+            virtual_bytes: &str,
+            rss: &str,
+        ) -> Vec<u8> {
+            let mut parts = vec!["0"; 22];
+            parts[0] = "S";
+            parts[11] = user;
+            parts[12] = system;
+            parts[17] = "1";
+            parts[19] = start;
+            parts[20] = virtual_bytes;
+            parts[21] = rss;
+            format!("12 (a) tricky) {}\n", parts.join(" ")).into_bytes()
+        }
+        #[test]
+        fn resource_fields() {
+            let row = resource_row("22", "4", "5", "8192", "2");
+            assert_eq!(
+                resource(&row, 12),
+                Some(Resource {
+                    start: 22,
+                    ticks: 9,
+                    virtual_bytes: 8192,
+                    rss_pages: 2
+                })
+            );
+            for row in [
+                resource_row("01", "4", "5", "8192", "2"),
+                resource_row("1", "18446744073709551615", "1", "8192", "2"),
+                resource_row("1", "4", "5", "8192", "-1"),
+                resource_row("1", "4", "5", "+8192", "2"),
+            ] {
+                assert!(resource(&row, 12).is_none());
+            }
+        }
+        #[test]
+        fn resource_changes() {
+            let a = Resource {
+                start: 1,
+                ticks: 10,
+                virtual_bytes: 8,
+                rss_pages: 2,
+            };
+            let b = Resource { ticks: 15, ..a };
+            let c = Resource { start: 2, ..b };
+            let first = BTreeMap::from([(1, Some(a)), (2, Some(a)), (3, Some(b)), (4, None)]);
+            let second = BTreeMap::from([
+                (1, Some(b)),
+                (2, Some(c)),
+                (3, Some(a)),
+                (5, Some(b)),
+                (6, None),
+            ]);
+            let s = resource_report(&first, &second, 500).unwrap();
+            for field in [
+                r#""state":"partial""#,
+                r#""cpu_ticks_delta":5"#,
+                r#""matched_pid_start_ticks":2"#,
+                r#""comparable_cpu_entries":1"#,
+                r#""regressed_cpu_entries":1"#,
+                r#""first_unmatched":1"#,
+                r#""second_unmatched":2"#,
+                r#""second_rss_pages_sum":8"#,
+                r#""second_virtual_bytes_sum":32"#,
+            ] {
+                assert!(s.contains(field), "{field}");
+            }
+            assert!(resource_report(&first, &second, 499).is_none());
+            assert!(resource_report(&first, &second, 5001).is_none());
+            assert!(resource_report(&first, &BTreeMap::from([(1, None)]), 500).is_none());
+        }
+        #[test]
+        fn resource_no_match_and_overflow() {
+            let a = Resource {
+                start: 1,
+                ticks: 10,
+                virtual_bytes: 8,
+                rss_pages: 2,
+            };
+            let first = BTreeMap::from([(1, Some(a))]);
+            let second = BTreeMap::from([(2, Some(a))]);
+            assert!(resource_report(&first, &second, 500)
+                .unwrap()
+                .contains(r#""cpu_ticks_delta":null"#));
+            let max = Resource {
+                rss_pages: u64::MAX,
+                ..a
+            };
+            assert!(
+                resource_report(&first, &BTreeMap::from([(1, Some(max)), (2, Some(a))]), 500)
+                    .is_none()
+            );
+            assert!(resource_report(&first, &first, 500)
+                .unwrap()
+                .contains(r#""state":"observed""#));
+        }
         fn row(name: &[u8], state: &str, n: &str) -> Vec<u8> {
             let mut b = b"12 (".to_vec();
             b.extend_from_slice(name);
@@ -169,8 +380,13 @@ mod linux {
     }
 }
 #[cfg(target_os = "linux")]
-pub use linux::inspect;
+pub use linux::{inspect, resources};
 #[cfg(not(target_os = "linux"))]
 pub fn inspect() -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn resources() -> Option<String> {
     None
 }

@@ -158,3 +158,7 @@ Extend ReleaseGuard native release builds, ELF evidence and target-specific unsi
 ## Dual-target source dependency evidence
 
 Record independent AMD64 and ARM64 Cargo release and development tree membership in schema 2 inventory and CycloneDX properties. Require graph fixtures on both native hosts.
+
+## Pulse process resource evidence
+
+Add bounded process resource observations with churn and partial-coverage accounting.
