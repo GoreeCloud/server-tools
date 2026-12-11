@@ -70,3 +70,5 @@ See [release evidence](docs/RELEASE-EVIDENCE.md) and the checked-in source SBOM 
 See [ReleaseGuard](docs/RELEASE-GUARD.md) for two-clean-build binary comparison and explicit online advisory evidence.
 
 See [ReleaseGuard notices and comparison](docs/RELEASE-NOTICES.md) for third-party license texts and unsigned build-manifest comparison.
+
+See [Candidate evidence assessment](docs/CANDIDATE-EVIDENCE.md) for the fail-closed alpha release report.
