@@ -150,3 +150,7 @@ Require pinned isolated validator and official structural validation before prot
 ## Native ARM64 runtime verification
 
 Add native hosted ARM64 build, architecture and Linux regression checks as a prerequisite of required verification.
+
+## ARM64 release repeatability
+
+Extend ReleaseGuard native release builds, ELF evidence and target-specific unsigned manifest comparisons to ARM64; require both architecture checks.

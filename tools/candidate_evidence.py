@@ -51,10 +51,11 @@ def validate_advisory(record,lock_hash,packages,now):
     require(type(record["packages_with_matches"]) is int and matched==record["packages_with_matches"],"advisory count mismatch")
     require(record["status"]==("matches_require_review" if matched else "no_matches_returned"),"advisory status mismatch")
     return {"state":"review_required" if matched else "fresh_unsigned_observation","packages_checked":len(rows),"packages_with_matches":matched,"origin_authenticated":False}
-def check_manifests(a,b,rev,lock_hash,epoch):
+def check_manifests(a,b,rev,lock_hash,epoch,target="x86_64-unknown-linux-gnu"):
+    require(a["target"]==target and b["target"]==target,"build evidence target mismatch")
     require(a["source_commit"]==rev and a["cargo_lock_sha256"]==lock_hash and a["source_date_epoch"]==epoch,"build evidence revision mismatch")
     manifests.compare(a,b)
-    return {"state":"matching_unsigned_observations","origin_authenticated":False,"binaries":a["binary_manifests"]}
+    return {"state":"matching_unsigned_observations","origin_authenticated":False,"target":target,"binaries":a["binary_manifests"]}
 def git(*a):
     return subprocess.check_output(["git",*a],cwd=ROOT,text=True,timeout=20).strip()
 def assess(args):
@@ -73,6 +74,10 @@ def assess(args):
         try:checks["binary_comparison"]=check_manifests(*(manifests.read(p) for p in args.builds),rev,lock_hash,epoch)
         except (ValueError,OSError,TypeError,KeyError):checks["binary_comparison"]={"state":"blocked","reason":"invalid or mismatched build evidence"}
     else:checks["binary_comparison"]={"state":"not_provided"}
+    if args.arm64_builds:
+        try:checks["arm64_binary_comparison"]=check_manifests(*(manifests.read(p) for p in args.arm64_builds),rev,lock_hash,epoch,"aarch64-unknown-linux-gnu")
+        except (ValueError,OSError,TypeError,KeyError):checks["arm64_binary_comparison"]={"state":"blocked","reason":"invalid or mismatched ARM64 build evidence"}
+    else:checks["arm64_binary_comparison"]={"state":"not_provided"}
     if args.query_public_versions:
         try:checks["advisory"]=validate_advisory(advisory.run(),lock_hash,packages,dt.datetime.now(dt.timezone.utc))
         except (ValueError,OSError,TypeError,KeyError):checks["advisory"]={"state":"blocked","reason":"unavailable or invalid advisory evidence"}
@@ -98,6 +103,7 @@ def assess(args):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--builds",nargs=2,metavar=("FIRST","SECOND"))
+    p.add_argument("--arm64-builds",nargs=2,metavar=("FIRST","SECOND"))
     p.add_argument("--schema-dir",help="explicit pinned CycloneDX schema directory")
     p.add_argument("--query-public-versions",action="store_true",help="explicitly query OSV with public crate names and versions")
     args=p.parse_args()

@@ -72,6 +72,10 @@ jobs:
           test "$(rustc +1.85.0 -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux-gnu
       - run: cargo +1.85.0 fetch --locked
       - run: python3 -B tools/release_evidence.py check
+      - run: python3 -B tests/release_guard.py
+      - run: python3 -B tests/release_notices.py
+      - run: python3 -B tests/candidate_evidence.py
+      - run: python3 -B tools/reproducible_build.py --target aarch64-unknown-linux-gnu
       - run: cargo +1.85.0 fmt --all -- --check
       - run: cargo +1.85.0 clippy --workspace --all-targets --offline --locked -- -D warnings
       - run: cargo +1.85.0 test --workspace --offline --locked

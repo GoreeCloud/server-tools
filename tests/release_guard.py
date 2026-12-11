@@ -50,3 +50,18 @@ with tempfile.TemporaryDirectory() as d:
  fifo=p/"fifo";os.mkfifo(fifo)
  reject(lambda:b.binary_evidence(fifo))
 print("Bounded ELF evidence fixtures passed")
+
+with tempfile.TemporaryDirectory() as d:
+ p=pathlib.Path(d)/"arm"
+ header=bytearray(64)
+ header[:7]=b"\x7fELF\x02\x01\x01"
+ header[16:20]=b"\x03\x00\xb7\x00"
+ header[20:24]=b"\x01\x00\x00\x00"
+ header[52:54]=b"\x40\x00"
+ p.write_bytes(header)
+ assert b.binary_evidence(p,"aarch64-unknown-linux-gnu")["bytes"]==64
+ reject(lambda:b.binary_evidence(p,"x86_64-unknown-linux-gnu"))
+ reject(lambda:b.binary_evidence(p,"unsupported"))
+ header[18:20]=b"\x3e\x00";p.write_bytes(header)
+ reject(lambda:b.binary_evidence(p,"aarch64-unknown-linux-gnu"))
+print("ARM64 ELF target and cross-target refusal fixtures passed")

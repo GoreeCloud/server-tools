@@ -38,3 +38,10 @@ with tempfile.TemporaryDirectory() as d:
     (p/"deep").write_bytes(b"["*2000+b"]"*2000)
     reject(lambda:c.read(p/"deep"))
 print("Bounded manifest read fixtures passed")
+
+arm=copy.deepcopy(a);arm["target"]="aarch64-unknown-linux-gnu"
+assert c.compare(arm,copy.deepcopy(arm))["target"]=="aarch64-unknown-linux-gnu"
+reject(lambda:c.compare(a,arm))
+other=copy.deepcopy(a);other["target"]="unsupported"
+reject(lambda:c.validate(other))
+print("Same-target manifest comparison and cross-target refusal passed")
