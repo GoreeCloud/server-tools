@@ -134,3 +134,7 @@ Add same-host reproducible binary checks and explicit public dependency advisory
 ## ReleaseGuard notices and manifest comparison
 
 Add exact upstream notice collection, locked file-set check and strict unsigned build manifest comparison.
+
+## Candidate evidence assessment
+
+Add read-only qualification report with exact-revision comparisons, fresh explicit advisory evidence and fixed unresolved release gates.
