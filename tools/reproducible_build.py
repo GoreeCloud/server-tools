@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Same-host, two-clean-build reproducibility check; no publication."""
+import argparse
 import hashlib
 import io
 import json
@@ -13,6 +14,7 @@ import tempfile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 TARGET="x86_64-unknown-linux-gnu"
+TARGETS={"x86_64-unknown-linux-gnu":("x86_64",62),"aarch64-unknown-linux-gnu":("aarch64",183)}
 BINARIES=("gc-server","gc-serverd")
 PATHS=("Cargo.toml","Cargo.lock","crates","apps")
 
@@ -49,7 +51,9 @@ MAX_BINARY=64*1024*1024
 def fingerprint(s):
     return (s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
 
-def binary_evidence(path):
+def binary_evidence(path,target=TARGET):
+    require(target in TARGETS,"unsupported binary target")
+    machine=TARGETS[target][1].to_bytes(2,"little")
     before=path.lstat()
     require(stat.S_ISREG(before.st_mode) and 64<=before.st_size<=MAX_BINARY,"missing or unsafe binary")
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -57,7 +61,7 @@ def binary_evidence(path):
         opened=os.fstat(stream.fileno())
         require(stat.S_ISREG(opened.st_mode) and fingerprint(opened)==fingerprint(before),"changed binary")
         header=stream.read(64)
-        require(len(header)==64 and header[:7]==b"\x7fELF\x02\x01\x01" and header[18:20]==b"\x3e\x00","unexpected ELF target")
+        require(len(header)==64 and header[:7]==b"\x7fELF\x02\x01\x01" and header[18:20]==machine,"unexpected ELF target")
         require(header[16:18] in (b"\x02\x00",b"\x03\x00") and header[20:24]==b"\x01\x00\x00\x00" and header[52:54]==b"\x40\x00","unexpected ELF header")
         h=hashlib.sha256(header)
         total=len(header)
@@ -68,15 +72,16 @@ def binary_evidence(path):
         require(total==opened.st_size and fingerprint(os.fstat(stream.fileno()))==fingerprint(opened) and fingerprint(path.lstat())==fingerprint(before),"changed binary")
     return {"bytes":total,"sha256":h.hexdigest()}
 
-def binary_manifest(root):
-    return {name:binary_evidence(root/name) for name in BINARIES}
+def binary_manifest(root,target=TARGET):
+    return {name:binary_evidence(root/name,target) for name in BINARIES}
 
 def compare(a,b):
     require(a==b,"release binary mismatch")
     return a
 
-def run():
-    require(os.uname().sysname=="Linux" and os.uname().machine=="x86_64","unsupported build host")
+def run(target_triple=TARGET):
+    require(target_triple in TARGETS,"unsupported build target")
+    require(os.uname().sysname=="Linux" and os.uname().machine==TARGETS[target_triple][0],"native build host required")
     subprocess.run(["python3","-B",str(ROOT/"tools/release_evidence.py"),"check"],cwd=ROOT,check=True,timeout=120,stdout=sys.stderr)
     rev=command("git","rev-parse","HEAD").decode().strip()
     require(not command("git","status","--porcelain","--untracked-files=all","--",*PATHS).strip(),"build source differs from HEAD")
@@ -89,6 +94,8 @@ def run():
     rustc=command("rustc","+1.85.0","--version",env=base).decode().strip()
     cargo=command("cargo","+1.85.0","--version",env=base).decode().strip()
     require(rustc.startswith("rustc 1.85.0 ") and cargo.startswith("cargo 1.85.0 "),"toolchain mismatch")
+    rust_info=command("rustc","+1.85.0","-vV",env=base).decode().splitlines()
+    require([line for line in rust_info if line.startswith("host: ")]==["host: "+target_triple],"compiler host mismatch")
     with tempfile.TemporaryDirectory(prefix="gc-build-evidence-") as tmp:
         results=[]
         for label in ("first","second-longer-path"):
@@ -97,13 +104,16 @@ def run():
             snapshot(archive,dest)
             target=dest/"target"
             env=base|{"CARGO_TARGET_DIR":str(target),"CARGO_ENCODED_RUSTFLAGS":"\x1f".join(["--remap-path-prefix="+str(dest)+"=/goreecloud/source","--remap-path-prefix="+base["CARGO_HOME"]+"=/goreecloud/cargo"])}
-            subprocess.run(["cargo","+1.85.0","build","--release","--workspace","--bins","--target",TARGET,"--offline","--locked"],cwd=dest,env=env,check=True,timeout=240)
-            results.append(binary_manifest(target/TARGET/"release"))
+            subprocess.run(["cargo","+1.85.0","build","--release","--workspace","--bins","--target",target_triple,"--offline","--locked"],cwd=dest,env=env,check=True,timeout=240)
+            results.append(binary_manifest(target/target_triple/"release",target_triple))
         binaries=compare(*results)
-    return {"schema":1,"source_commit":rev,"cargo_lock_sha256":hashlib.sha256((ROOT/"Cargo.lock").read_bytes()).hexdigest(),"target":TARGET,"rustc":rustc,"cargo":cargo,"source_date_epoch":int(epoch),"scope":"same_host_two_clean_builds_distinct_source_and_target_paths","binary_manifests":binaries,"byte_identity_verified":True,"independent_host_verified":False,"signed_provenance":False,"candidate_qualified":False}
+    return {"schema":1,"source_commit":rev,"cargo_lock_sha256":hashlib.sha256((ROOT/"Cargo.lock").read_bytes()).hexdigest(),"target":target_triple,"rustc":rustc,"cargo":cargo,"source_date_epoch":int(epoch),"scope":"same_host_two_clean_builds_distinct_source_and_target_paths","binary_manifests":binaries,"byte_identity_verified":True,"independent_host_verified":False,"signed_provenance":False,"candidate_qualified":False}
 
 if __name__=="__main__":
     try:
-        print(json.dumps(run(),indent=2,sort_keys=True))
+        parser=argparse.ArgumentParser()
+        parser.add_argument("--target",choices=tuple(TARGETS),default=TARGET)
+        args=parser.parse_args()
+        print(json.dumps(run(args.target),indent=2,sort_keys=True))
     except (ValueError,OSError,subprocess.SubprocessError,tarfile.TarError) as exc:
         raise SystemExit("Build evidence unavailable: "+str(exc))

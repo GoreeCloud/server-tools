@@ -21,3 +21,9 @@ reject(lambda:c.check_manifests(m,m,"a"*40,"d"*64,1))
 reject(lambda:c.check_manifests(m,m,"a"*40,lock,2))
 assert len(c.FIXED_BLOCKERS)==10
 print("Candidate evidence: stale/future/incomplete advisory, mismatched revision and unsigned evidence boundaries passed")
+
+arm=copy.deepcopy(m);arm["target"]="aarch64-unknown-linux-gnu"
+assert c.check_manifests(arm,arm,"a"*40,lock,1,"aarch64-unknown-linux-gnu")["target"]=="aarch64-unknown-linux-gnu"
+reject(lambda:c.check_manifests(arm,arm,"a"*40,lock,1))
+reject(lambda:c.check_manifests(m,m,"a"*40,lock,1,"aarch64-unknown-linux-gnu"))
+print("Candidate separate ARM64 evidence scope fixtures passed")

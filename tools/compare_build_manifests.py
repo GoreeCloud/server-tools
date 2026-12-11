@@ -19,7 +19,7 @@ def unique(pairs):
 def validate(d):
     require(isinstance(d,dict) and set(d)==KEYS,"unexpected manifest shape")
     require(type(d["schema"]) is int and d["schema"]==1,"schema mismatch")
-    require(d["target"]=="x86_64-unknown-linux-gnu" and d["scope"]=="same_host_two_clean_builds_distinct_source_and_target_paths","scope mismatch")
+    require(d["target"] in ("x86_64-unknown-linux-gnu","aarch64-unknown-linux-gnu") and d["scope"]=="same_host_two_clean_builds_distinct_source_and_target_paths","scope mismatch")
     for k,n in [("source_commit",40),("cargo_lock_sha256",64)]:
         require(isinstance(d[k],str) and re.fullmatch("[0-9a-f]{"+str(n)+"}",d[k]),"invalid digest")
     require(type(d["source_date_epoch"]) is int and d["source_date_epoch"]>0,"invalid source epoch")
@@ -59,7 +59,7 @@ def read(path):
 def compare(a,b):
     validate(a);validate(b)
     require(a==b,"manifest mismatch")
-    return {"schema":1,"status":"matching_unsigned_manifests","source_commit":a["source_commit"],"cargo_lock_sha256":a["cargo_lock_sha256"],"binary_manifests":a["binary_manifests"],"manifest_values_match":True,"independent_origin_authenticated":False,"signed_provenance":False,"candidate_qualified":False}
+    return {"schema":1,"status":"matching_unsigned_manifests","source_commit":a["source_commit"],"target":a["target"],"cargo_lock_sha256":a["cargo_lock_sha256"],"binary_manifests":a["binary_manifests"],"manifest_values_match":True,"independent_origin_authenticated":False,"signed_provenance":False,"candidate_qualified":False}
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("first");p.add_argument("second");args=p.parse_args()
     try:print(json.dumps(compare(read(args.first),read(args.second)),indent=2,sort_keys=True))
