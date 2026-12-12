@@ -46,6 +46,7 @@ jobs:
       - run: python3 -B tests/inventory_admission.py
       - run: python3 -B tests/inventory_health.py
       - run: python3 -B tests/inventory_external_health.py
+      - run: python3 -B tests/inventory_delivery.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
@@ -106,6 +107,7 @@ jobs:
       - run: python3 -B tests/inventory_admission.py
       - run: python3 -B tests/inventory_health.py
       - run: python3 -B tests/inventory_external_health.py
+      - run: python3 -B tests/inventory_delivery.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server

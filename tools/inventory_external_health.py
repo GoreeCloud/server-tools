@@ -39,12 +39,19 @@ def read_private(p,shared=False):
     if len(raw)>8192:raise ValueError("oversize input")
     return raw
 
+def unique_pairs(pairs):
+    result={}
+    for k,v in pairs:
+        if k in result:raise ValueError("duplicate JSON key")
+        result[k]=v
+    return result
+
 def parse(raw,at):
     if len(raw)>8192:raise ValueError("oversize")
-    e=json.loads(raw)
-    if set(e)!={"payload","signature"}:raise ValueError("envelope")
+    e=json.loads(raw,object_pairs_hook=unique_pairs)
+    if type(e) is not dict or set(e)!={"payload","signature"}:raise ValueError("envelope")
     o=e["payload"];sig=e["signature"]
-    if set(o)!={"schema","slot","evaluated_at","state"} or o["schema"]!=1 or o["slot"]!="home-server" or o["state"] not in STATES:raise ValueError("scope")
+    if type(o) is not dict or set(o)!={"schema","slot","evaluated_at","state"} or type(o["schema"]) is not int or o["schema"]!=1 or o["slot"]!="home-server" or o["state"] not in STATES:raise ValueError("scope")
     if not 0<=age(o["evaluated_at"],at)<=MAX_AGE:raise ValueError("stale")
     if not isinstance(sig,str) or len(sig)>4096 or not sig.startswith("-----BEGIN SSH SIGNATURE-----\n") or not sig.endswith("-----END SSH SIGNATURE-----\n"):raise ValueError("signature")
     return o,sig
@@ -139,6 +146,24 @@ def deliver(adapter,pin,text):
     # Existing authenticated category adapter; no credentials read by this script.
     return runpy.run_path(str(p))["notify"](text,"services") is True
 
+def notification_plan(old,active):
+    """Persist unresolved prior delivery across transitions, including recovery."""
+    previous=old.get("delivered","healthy")
+    prior_active=old.get("active","healthy")
+    attempts=old.get("attempts",0)
+    status=old.get("notification","unchanged")
+    if previous not in ("healthy","fault","unverified") or prior_active not in ("healthy","fault","unverified") or type(attempts) is not int or not 0<=attempts<=3:
+        raise ValueError("invalid notification state")
+    unresolved=old.get("previous_unresolved")
+    if prior_active!=active and status in ("attempt_pending","delivery_failed","delivery_unresolved"):
+        unresolved={"state":prior_active,"attempts":attempts,"status":status}
+    # A recovery after an unacknowledged fault must still be reported.
+    recovery_due=(active=="healthy" and (prior_active!="healthy" or old.get("recovery_due") is True) and
+                  (previous!="healthy" or unresolved is not None))
+    if prior_active!=active:attempts=0
+    due=previous!=active or recovery_due
+    return previous,attempts,unresolved,recovery_due,due
+
 def monitor(a,at):
     state=private_dir(a.state);out=state/"external-health-current.json"
     old={}
@@ -146,25 +171,26 @@ def monitor(a,at):
         old,_=load(out)
         if old.get("kind")!="private-inventory-external-health":raise ValueError("state schema")
     o=None
-    try:o=verify(fetch(a.config,state),a.key,a.key_pin,state,at)
+    try:o=verify(fetch(a.config,state),a.key,a.key_pin,state,dt.datetime.now(dt.timezone.utc))
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
+    at=dt.datetime.now(dt.timezone.utc)
     status=observed(old,o)
     active,n,last=decide(old,status,o["evaluated_at"] if o else None)
-    previous=old.get("delivered","healthy")
-    attempts=old.get("attempts",0) if old.get("active")==active else 0
+    previous,attempts,unresolved,recovery_due,due=notification_plan(old,active)
     record={"schema_version":1,"kind":"private-inventory-external-health","evaluated_at":at.isoformat(),
             "observed":status,"active":active,"healthy_samples":n,"last_healthy":last,
             "watermark":o if o and status!="unverified" else old.get("watermark"),
-            "delivered":previous,"attempts":attempts,"notification":"unchanged","identity_attested":False}
-    if previous!=active:
+            "delivered":previous,"attempts":attempts,"notification":"unchanged","identity_attested":False,
+            "previous_unresolved":unresolved,"recovery_due":recovery_due}
+    if due:
         if attempts>=3:record["notification"]="delivery_unresolved"
         else:
             record["attempts"]=attempts+1;record["notification"]="attempt_pending"
             write(out,record)
-            texts={"healthy":"GoreeCloud inventory: verified pipeline recovery.","fault":"GoreeCloud inventory: signed pipeline status reports a fault.","unverified":"GoreeCloud inventory: Home Server pipeline status is unavailable or unverified."}
+            texts={"healthy":"GoreeCloud inventory: verified pipeline recovery; earlier fault notification may not have been delivered." if recovery_due and previous=="healthy" else "GoreeCloud inventory: verified pipeline recovery.","fault":"GoreeCloud inventory: signed pipeline status reports a fault.","unverified":"GoreeCloud inventory: Home Server pipeline status is unavailable or unverified."}
             try:accepted=deliver(a.adapter,a.adapter_pin,texts[active])
             except Exception:accepted=False
-            if accepted:record.update(delivered=active,attempts=0,notification="accepted_by_ntfy")
+            if accepted:record.update(delivered=active,attempts=0,notification="accepted_by_ntfy",recovery_due=False)
             else:record["notification"]="delivery_failed"
     write(out,record)
     print("external inventory status",status,"notification",record["notification"])
