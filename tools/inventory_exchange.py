@@ -1,0 +1,178 @@
+"""Owner-private shared storage inventory exchange; no identity attestation."""
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+import fcntl
+
+NAME = "inventory-preview-current.json"
+SLOTS = ("home-server", "vps-ecosystem")
+COUNTERS = ("logical_cpus", "memory_total_bytes", "memory_available_bytes",
+            "swap_total_bytes", "swap_free_bytes", "root_total_bytes",
+            "root_used_bytes", "root_available_bytes", "root_use_percent")
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+def private_dir(path):
+    p = Path(path)
+    if not p.is_absolute() or p.resolve() != p:
+        raise ValueError("noncanonical directory")
+    s = p.stat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or stat.S_IMODE(s.st_mode) != 0o700:
+        raise ValueError("not an owner-private directory")
+    return p
+
+def validate(obj, slot):
+    if (type(obj) is not dict or obj.get("schema_version") != 1 or obj.get("slot") != slot
+            or obj.get("scope") != "local_root_and_memory" or obj.get("identity_attested") is not False
+            or obj.get("capacity_crosscheck") not in ("matched", "not_available")):
+        raise ValueError("invalid observation")
+    timestamp = dt.datetime.fromisoformat(obj["observed_at"])
+    if timestamp.tzinfo is None or (timestamp-now()).total_seconds() > 60:
+        raise ValueError("invalid observation time")
+    p = obj["platform"]
+    platform = {k:p[k] for k in ("os","release","architecture")}
+    if any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_.+~-]{1,128}",v) for v in platform.values()):
+        raise ValueError("invalid platform")
+    values = {k:obj[k] for k in COUNTERS}
+    if any(type(v) is not int or not 0 <= v <= 2**63-1 for v in values.values()):
+        raise ValueError("invalid counters")
+    if (not values["logical_cpus"] or not values["memory_total_bytes"] or not values["root_total_bytes"]
+        or values["memory_available_bytes"] > values["memory_total_bytes"]
+        or values["swap_free_bytes"] > values["swap_total_bytes"]
+        or values["root_used_bytes"] + values["root_available_bytes"] > values["root_total_bytes"]
+        or values["root_use_percent"] > 100):
+        raise ValueError("inconsistent counters")
+    return {"schema_version":1,"slot":slot,"observed_at":timestamp.isoformat(),
+            "platform":platform,**values,"scope":"local_root_and_memory",
+            "capacity_crosscheck":obj["capacity_crosscheck"],"identity_attested":False}
+
+def read(path, slot, shared=False):
+    p=Path(path)
+    private_dir(p.parent)
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        s=os.fstat(f.fileno())
+        modes=(0o600,0o700) if shared else (0o600,)
+        if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode) not in modes or s.st_nlink!=1:
+            raise ValueError("unsafe observation file")
+        data=f.read(65537)
+    if len(data)>65536:
+        raise ValueError("oversize observation")
+    return validate(json.loads(data),slot)
+
+def mounted(mount, directory, fstype):
+    p=private_dir(directory)
+    mount=Path(mount)
+    if not mount.is_absolute() or mount.resolve()!=mount or not p.is_relative_to(mount):
+        raise ValueError("unexpected mount boundary")
+    r=subprocess.run(["/usr/bin/findmnt","-n","-T",str(p),"-o","TARGET,FSTYPE"],
+                     check=True,capture_output=True,text=True,timeout=5)
+    if r.stdout.strip()!=f"{mount} {fstype}":
+        # findmnt may align fields or escape space characters; mount itself has no spaces.
+        parts=r.stdout.split()
+        if parts != [str(mount),fstype]:
+            raise ValueError("mount identity mismatch")
+    return p
+
+def replace(path, value, slot=None, shared=False):
+    path=Path(path)
+    p=private_dir(path.parent)
+    # Cooperative single writer per dedicated slot; lock in local state via scheduler.
+    if path.is_symlink():
+        raise ValueError("symlink refused")
+    if path.exists():
+        if slot is not None:
+            old=read(path,slot,shared)
+            if dt.datetime.fromisoformat(old["observed_at"]) > dt.datetime.fromisoformat(value["observed_at"]):
+                raise ValueError("observation rollback refused")
+        else:
+            s=path.stat()
+            if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:
+                raise ValueError("unsafe aggregate target")
+            if s.st_size>65536 or json.loads(path.read_bytes()).get("kind")!="private-fleet-inventory":
+                raise ValueError("unexpected aggregate target")
+    payload=(json.dumps(value,sort_keys=True,indent=2)+"\n").encode()
+    temp=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=p,prefix=".inventory-preview-",delete=False) as f:
+            temp=Path(f.name)
+            if not shared:
+                os.fchmod(f.fileno(),0o600)
+            f.write(payload); f.flush(); os.fsync(f.fileno())
+        os.replace(temp,path)
+        fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if path.read_bytes()!=payload:
+            raise ValueError("publication readback mismatch")
+    finally:
+        if temp is not None and temp.exists():
+            temp.unlink()
+
+def publish(source,mount,receipts,fstype,slot):
+    obj=read(source,slot)
+    if (now()-dt.datetime.fromisoformat(obj["observed_at"])).total_seconds()>1800:
+        raise ValueError("stale local observation")
+    path=mounted(mount,receipts,fstype)/NAME
+    replace(path,obj,slot,shared=True)
+    return obj
+
+def aggregate(mount,home,vps,fstype):
+    rows=[]
+    for slot,p in zip(SLOTS,(home,vps)):
+        row={"slot":slot,"state":"unavailable","online_attested":False}
+        try:
+            d=mounted(mount,p,fstype)
+            obj=read(d/NAME,slot,True)
+            age=max(0,int((now()-dt.datetime.fromisoformat(obj["observed_at"])).total_seconds()))
+            row.update(state="stale" if age>1800 else "fresh",age_seconds=age,observation=obj)
+        except FileNotFoundError:
+            row["state"]="missing"
+        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            row["state"]="invalid"
+        rows.append(row)
+    return {"schema_version":1,"kind":"private-fleet-inventory","evaluated_at":now().isoformat(),
+            "max_age_seconds":1800,"identity_attested":False,"hosts":rows}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("mode",choices=("publish","aggregate"))
+    p.add_argument("--mount",required=True,type=Path)
+    p.add_argument("--fstype",required=True,choices=("fuseblk","fuse.sshfs"))
+    p.add_argument("--slot",choices=SLOTS)
+    p.add_argument("--source",type=Path); p.add_argument("--receipts",type=Path)
+    p.add_argument("--home",type=Path); p.add_argument("--vps",type=Path)
+    p.add_argument("--output",type=Path)
+    a=p.parse_args()
+    try:
+        if a.mode=="publish":
+            if not all((a.slot,a.source,a.receipts)):
+                p.error("publication arguments required")
+            private_dir(a.source.parent)
+            fd=os.open(a.source.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                publish(a.source,a.mount,a.receipts,a.fstype,a.slot)
+            finally:
+                os.close(fd)
+            print("inventory publication readback verified")
+        else:
+            if not all((a.home,a.vps,a.output)):
+                p.error("aggregation arguments required")
+            obj=aggregate(a.mount,a.home,a.vps,a.fstype)
+            replace(a.output,obj)
+            print("fleet aggregate readback verified")
+            if any(r["state"]!="fresh" or r["observation"]["capacity_crosscheck"]!="matched" for r in obj["hosts"]):
+                return 1
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        p.exit(1,"inventory exchange failed; inspect private state before retry\n")
+    return 0
+if __name__=="__main__":
+    raise SystemExit(main())
