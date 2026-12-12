@@ -117,6 +117,8 @@ def classify(obj,expected,prior,at):
     return "signature_matched"
 
 def verify(a):
+    from inventory_policy_binding import resolve
+    bindings,policy=resolve(a,{"home-server":(a.home_key,a.home_pin),"vps-ecosystem":(a.vps_key,a.vps_pin)})
     binary=pinned(a.passwordless,a.passwordless_sha)
     rows,aggregate_sha,_=read_aggregate(a.aggregate,now())
     old={}
@@ -125,8 +127,8 @@ def verify(a):
         if prev.get("kind")!="private-inventory-signature-status" or prev.get("schema_version")!=1:raise ValueError("unexpected output")
         old=prev["watermarks"]
     marks=dict(old);results=[]
-    for row,path,k,sha in zip(rows,(a.home,a.vps),(a.home_key,a.vps_key),(a.home_pin,a.vps_pin)):
-        slot=row["slot"];result={"slot":slot,"state":"unavailable_or_invalid"}
+    for row,path in zip(rows,(a.home,a.vps)):
+        slot=row["slot"];k,sha=bindings[slot];result={"slot":slot,"state":"unavailable_or_invalid"}
         try:
             obj,sig=parse(bounded(mounted(a.mount,path,a.fstype)/NAME,True),slot)
             verify_tuple(binary,public_key(k,sha),obj,sig)
@@ -140,6 +142,7 @@ def verify(a):
     report={"schema_version":1,"kind":"private-inventory-signature-status","evaluated_at":now().isoformat(),
             "aggregate_sha256":aggregate_sha,"hosts":results,"watermarks":marks,"all_signatures_matched":complete,
             "identity_attested":False,"access_authorized":False}
+    if policy is not None:report["trust_policy"]=policy
     write(a.output,report)
     return 0 if complete else 3
 
@@ -153,8 +156,12 @@ def main():
         x.add_argument("--fstype",required=True,choices=("fuseblk","fuse.sshfs"))
     for name in ("source","key","receipts"):signp.add_argument("--"+name,required=True,type=Path)
     signp.add_argument("--slot",required=True,choices=SLOTS)
-    for name in ("aggregate","home","vps","home-key","vps-key","output"):ver.add_argument("--"+name,required=True,type=Path)
-    for name in ("passwordless","passwordless-sha","home-pin","vps-pin"):ver.add_argument("--"+name,required=True)
+    for name in ("aggregate","home","vps","output"):ver.add_argument("--"+name,required=True,type=Path)
+    for name in ("home-key","vps-key"):ver.add_argument("--"+name,type=Path)
+    for name in ("passwordless","passwordless-sha"):ver.add_argument("--"+name,required=True)
+    for name in ("home-pin","vps-pin"):ver.add_argument("--"+name)
+    from inventory_policy_binding import add_arguments
+    add_arguments(ver)
     a=p.parse_args()
     try:
         if a.mode=="publish":publish(a);print("signed inventory receipt readback verified");return 0

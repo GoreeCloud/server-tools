@@ -165,13 +165,16 @@ def notification_plan(old,active):
     return previous,attempts,unresolved,recovery_due,due
 
 def monitor(a,at):
+    from inventory_policy_binding import resolve
+    bindings,policy=resolve(a,{"home-server":(a.key,a.key_pin)})
+    key,pin=bindings["home-server"]
     state=private_dir(a.state);out=state/"external-health-current.json"
     old={}
     if out.exists() or out.is_symlink():
         old,_=load(out)
         if old.get("kind")!="private-inventory-external-health":raise ValueError("state schema")
     o=None
-    try:o=verify(fetch(a.config,state),a.key,a.key_pin,state,dt.datetime.now(dt.timezone.utc))
+    try:o=verify(fetch(a.config,state),key,pin,state,dt.datetime.now(dt.timezone.utc))
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
     at=dt.datetime.now(dt.timezone.utc)
     status=observed(old,o)
@@ -182,6 +185,7 @@ def monitor(a,at):
             "watermark":o if o and status!="unverified" else old.get("watermark"),
             "delivered":previous,"attempts":attempts,"notification":"unchanged","identity_attested":False,
             "previous_unresolved":unresolved,"recovery_due":recovery_due}
+    if policy is not None:record["trust_policy"]=policy
     if due:
         if attempts>=3:record["notification"]="delivery_unresolved"
         else:
@@ -200,8 +204,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
     pub=sub.add_parser("publish");mon=sub.add_parser("monitor")
     for x in ("health","key","mount","receipts"):pub.add_argument("--"+x,required=True,type=Path)
-    for x in ("state","config","key","adapter"):mon.add_argument("--"+x,required=True,type=Path)
-    for x in ("key-pin","adapter-pin"):mon.add_argument("--"+x,required=True)
+    for x in ("state","config","adapter"):mon.add_argument("--"+x,required=True,type=Path)
+    mon.add_argument("--key",type=Path)
+    mon.add_argument("--adapter-pin",required=True)
+    mon.add_argument("--key-pin")
+    from inventory_policy_binding import add_arguments
+    add_arguments(mon)
     a=p.parse_args();at=dt.datetime.now(dt.timezone.utc)
     try:
         if a.mode=="publish":

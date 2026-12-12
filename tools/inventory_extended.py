@@ -174,6 +174,8 @@ def publish(a):
         if tmp is not None and tmp.exists():tmp.unlink()
     return 0 if all(v["state"]=="observed" for k,v in o["sections"].items() if k!="goreecloud_containers") else 3
 def aggregate(a):
+    from inventory_policy_binding import resolve
+    bindings,policy=resolve(a,{"home-server":(a.home_key,a.home_pin),"vps-ecosystem":(a.vps_key,a.vps_pin)})
     pw=pinned(a.passwordless,a.passwordless_sha);rows=[];marks={}
     from inventory_journal import load
     if a.output.exists() or a.output.is_symlink():
@@ -185,7 +187,8 @@ def aggregate(a):
                 if row.get("state")=="signature_matched":
                     old=row["observation"];marks[row["slot"]]={"observed_at":old["observed_at"],"digest":challenge(old)}
         if not set(marks)<=set(SLOTS):raise ValueError("watermarks")
-    for slot,path,key,pin in zip(SLOTS,(a.home,a.vps),(a.home_key,a.vps_key),(a.home_pin,a.vps_pin)):
+    for slot,path in zip(SLOTS,(a.home,a.vps)):
+        key,pin=bindings[slot]
         row={"slot":slot,"state":"unavailable_or_invalid"}
         try:
             e=json.loads(bounded(mounted(a.mount,path,"fuseblk")/NAME,True))
@@ -204,7 +207,9 @@ def aggregate(a):
             row.update(state="signature_matched",observation=o)
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
         rows.append(row)
-    write(a.output,{"schema":1,"kind":"extended-fleet-preview","evaluated_at":now().isoformat(),"identity_attested":False,"hosts":rows,"watermarks":marks})
+    report={"schema":1,"kind":"extended-fleet-preview","evaluated_at":now().isoformat(),"identity_attested":False,"hosts":rows,"watermarks":marks}
+    if policy is not None:report["trust_policy"]=policy
+    write(a.output,report)
     return 0 if all(r["state"]=="signature_matched" for r in rows) else 3
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
@@ -213,8 +218,12 @@ def main():
         for n in ("mount","output"):x.add_argument("--"+n,required=True,type=Path)
     for n in ("server","server-sha","ucli","key","receipts","fstype"):c.add_argument("--"+n,required=True)
     c.add_argument("--slot",choices=SLOTS,required=True)
-    for n in ("home","vps","home-key","vps-key"):g.add_argument("--"+n,type=Path,required=True)
-    for n in ("home-pin","vps-pin","passwordless","passwordless-sha"):g.add_argument("--"+n,required=True)
+    for n in ("home","vps"):g.add_argument("--"+n,type=Path,required=True)
+    for n in ("home-key","vps-key"):g.add_argument("--"+n,type=Path)
+    for n in ("passwordless","passwordless-sha"):g.add_argument("--"+n,required=True)
+    for n in ("home-pin","vps-pin"):g.add_argument("--"+n)
+    from inventory_policy_binding import add_arguments
+    add_arguments(g)
     a=p.parse_args()
     try:
         code=publish(a) if a.mode=="collect" else aggregate(a)
