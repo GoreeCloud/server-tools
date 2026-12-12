@@ -2,6 +2,7 @@
 import datetime as dt
 import hashlib
 import json
+import re
 import os
 from pathlib import Path
 import stat
@@ -31,7 +32,25 @@ def age(value,at):
     if t.tzinfo is None:raise ValueError("timezone required")
     return (at-t).total_seconds()
 
-def evaluate(path,rows,aggregate_sha,at):
+def expectation(generation=None,sha=None):
+    if generation is None and sha is None:return None
+    if type(generation) is not int or not 1<=generation<=2**31-1 or not isinstance(sha,str) or not re.fullmatch(r"[0-9a-f]{64}",sha):raise ValueError("complete policy expectation required")
+    return {"generation":generation,"sha256":sha,"identity_attested":False}
+
+def add_policy_arguments(parser):
+    parser.add_argument("--expected-policy-generation",type=int)
+    parser.add_argument("--expected-policy-sha")
+
+def expected_policy(args):
+    return expectation(getattr(args,"expected_policy_generation",None),getattr(args,"expected_policy_sha",None))
+
+def policy_matches(record,expected):
+    if expected is None:return "trust_policy" not in record
+    value=record.get("trust_policy")
+    return (type(value) is dict and type(value.get("generation")) is int
+            and value==expected and value.get("identity_attested") is False)
+
+def evaluate(path,rows,aggregate_sha,at,expected=None):
     result={"state":"unavailable_or_invalid","admitted":False,"identity_attested":False}
     try:
         status,digest=read_status(path)
@@ -39,6 +58,9 @@ def evaluate(path,rows,aggregate_sha,at):
                 or status.get("identity_attested") is not False or status.get("access_authorized") is not False):
             return result
         result["status_sha256"]=digest
+        if not policy_matches(status,expected):
+            result["state"]="policy_mismatch";return result
+        if expected is not None:result["trust_policy"]=expected
         if not 0<=age(status["evaluated_at"],at)<=MAX_AGE:
             result["state"]="stale_or_future";return result
         if status["aggregate_sha256"]!=aggregate_sha:

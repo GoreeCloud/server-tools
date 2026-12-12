@@ -10,7 +10,7 @@ import stat
 import subprocess
 
 from inventory_exchange import private_dir, validate, replace
-from inventory_admission import evaluate
+from inventory_admission import evaluate, add_policy_arguments, expected_policy
 
 MAX_AGE = 1800
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -130,7 +130,7 @@ def make_report(a):
             row["age_seconds"]=max(0,int((now-dt.datetime.fromisoformat(row["observation"]["observed_at"])).total_seconds()))
             row["state"]="stale" if row["age_seconds"]>MAX_AGE else "fresh"
     age+=max(0,int((now-started).total_seconds()))
-    admission=evaluate(a.signature_status,rows,digest,now)
+    admission=evaluate(a.signature_status,rows,digest,now,expected_policy(a))
     complete=admission['admitted'] and age<=MAX_AGE and all(r["state"]=="fresh" and r["observation"]["capacity_crosscheck"]=="matched" for r in rows) and all(t["state"]=="verified_local_preview" for t in tools)
     return {"schema_version":1,"kind":"private-fleet-inventory","evaluated_at":now.isoformat(),
             "max_age_seconds":MAX_AGE,"identity_attested":False,"hosts":rows,
@@ -143,6 +143,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("aggregate","output","server","server-sha","ucli","headless","headless-sha","headless-cwd","passwordless","passwordless-sha","signature-status"):
         p.add_argument("--"+name,required=True)
+    add_policy_arguments(p)
     a=p.parse_args()
     try:
         if Path(a.aggregate).resolve()==Path(a.output).resolve():
