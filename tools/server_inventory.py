@@ -74,6 +74,34 @@ def collect(server, ucli, slot, read=command):
             "capacity_crosscheck": "matched", "scope": "local_root_and_memory",
             "identity_attested": False}
 
+def collect_ucli(ucli, slot, read=command):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", slot):
+        raise ValueError("invalid authorized slot")
+    sys = read(ucli, "system", "info")
+    mem = read(ucli, "system", "memory")
+    disk = read(ucli, "system", "disk", "/")
+    total = integer(mem, "MemTotal_bytes")
+    available = integer(mem, "MemAvailable_bytes")
+    swap = integer(mem, "SwapTotal_bytes")
+    swap_free = integer(mem, "SwapFree_bytes")
+    capacity = integer(disk, "total_bytes")
+    used = integer(disk, "used_bytes")
+    free = integer(disk, "free_bytes")
+    cpus = integer(sys, "logical_cpus")
+    if (not total or not capacity or not cpus or available > total
+            or swap_free > swap or used + free > capacity or used + free == 0):
+        raise ValueError("inconsistent resource evidence")
+    return {"schema_version": 1, "slot": slot,
+            "observed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "platform": {key: token(sys, key) for key in ("os", "release", "architecture")},
+            "logical_cpus": cpus, "memory_total_bytes": total,
+            "memory_available_bytes": available, "swap_total_bytes": swap,
+            "swap_free_bytes": swap_free, "root_total_bytes": capacity,
+            "root_used_bytes": used, "root_available_bytes": free,
+            "root_use_percent": (100 * used + used + free - 1) // (used + free),
+            "capacity_crosscheck": "not_available", "scope": "local_root_and_memory",
+            "identity_attested": False}
+
 def refresh(directory, server, ucli, slot, read=command):
     directory = Path(directory)
     if not directory.is_absolute() or directory.resolve() != directory:
@@ -95,7 +123,7 @@ def refresh(directory, server, ucli, slot, read=command):
                 old = json.loads(stream.read(65537))
             if old.get("schema_version") != 1 or old.get("slot") != slot:
                 raise ValueError("prior state belongs to another slot")
-        data = collect(server, ucli, slot, read)
+        data = collect(server, ucli, slot, read) if server is not None else collect_ucli(ucli, slot, read)
         payload = (json.dumps(data, sort_keys=True, indent=2) + "\n").encode()
         tmp = None
         try:
@@ -118,7 +146,9 @@ def refresh(directory, server, ucli, slot, read=command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--server")
+    mode.add_argument("--ucli-only", action="store_true")
     parser.add_argument("--ucli", required=True)
     parser.add_argument("--slot", required=True)
     parser.add_argument("--state-dir", required=True)

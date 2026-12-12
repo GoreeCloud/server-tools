@@ -37,6 +37,8 @@ jobs:
       - run: cargo +1.85.0 test --workspace --offline --locked
       - run: cargo +1.85.0 build --workspace --offline --locked
       - run: python3 tests/smoke.py target/debug/gc-server
+      - run: python3 -B tests/server_inventory.py
+      - run: python3 -B tests/inventory_status.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
@@ -88,6 +90,8 @@ jobs:
       - run: cargo +1.85.0 build --workspace --offline --locked
       - run: python3 -B tests/arm64_runtime.py target/debug/gc-server target/debug/gc-serverd
       - run: python3 tests/smoke.py target/debug/gc-server
+      - run: python3 -B tests/server_inventory.py
+      - run: python3 -B tests/inventory_status.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
