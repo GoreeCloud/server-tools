@@ -78,7 +78,7 @@ def changes(old,new):
             if a.get(field)!=b.get(field): result.append(b["slot"]+":"+field)
         def tier(h):
             x=h.get("root_use_percent")
-            return "unknown" if x is None else "critical" if x>=95 else "warning" if x>=85 else "normal"
+            return "unknown" if x is None else "emergency" if x>=95 else "critical" if x>=90 else "warning" if x>=80 else "normal"
         if tier(a)!=tier(b): result.append(b["slot"]+":root_usage_tier")
     for name in TOOLS:
         if old["tools"][name]!=new["tools"][name]: result.append(name+":readiness")
