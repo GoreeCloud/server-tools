@@ -40,6 +40,7 @@ jobs:
       - run: python3 -B tests/server_inventory.py
       - run: python3 -B tests/inventory_status.py
       - run: python3 -B tests/inventory_exchange.py
+      - run: python3 -B tests/inventory_toolchain.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
@@ -94,6 +95,7 @@ jobs:
       - run: python3 -B tests/server_inventory.py
       - run: python3 -B tests/inventory_status.py
       - run: python3 -B tests/inventory_exchange.py
+      - run: python3 -B tests/inventory_toolchain.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
