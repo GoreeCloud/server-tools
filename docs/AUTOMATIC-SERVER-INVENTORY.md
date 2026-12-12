@@ -1,0 +1,13 @@
+# Automatically maintained server inventory — development preview
+
+This owner-local integration uses existing `gc-server host snapshot`, `gc-server storage native` and UCLI `system info`, `system memory`, `system disk /` commands. It records an allowlisted, versioned JSON projection, explicit operator-assigned host slot, UTC timestamp, cross-checked stable capacity, and separately sampled resource counters. It collects no IP, machine ID, credentials, process command line, service configuration or family file content. Slot is not cryptographic identity. Source tools and same-UID directory must be trusted; no hostile-writer or tamper-proof guarantee. No automatic enrollment, network transfer, remediation, notification or deployment.
+
+Prepare a canonical dedicated mode-0700 local state directory and independently reviewed absolute executable paths. A local last-known-good spool is necessary even when shared storage is offline; publish only via a separately qualified guarded OpenCloud/Shared Storage workflow. Example (replace placeholders):
+
+    python3 -B tools/server_inventory.py --server /absolute/gc-server --ucli /absolute/ucli --slot authorized-slot --state-dir /absolute/private-state
+
+Exit 0 only after file fsync, atomic replacement, directory fsync and readback. Exit 1 indicates failure; before replacement, prior state is retained; after replacement a durability failure is uncertain and needs inspection. Exit 2 invalid CLI syntax. Files are mode 0600. Fixed commands only, no shell or raw diagnostic output. No root required. Every refresh checks exact slot continuity, records current.json only, and never removes enrolled hosts. Caller must treat records older than 30 minutes as stale, not online. Separate inventory records should retain historical observations according to policy; no automated deletion.
+
+Suggested user systemd timer: OnCalendar=*:0/15, Persistent=true, RandomizedDelaySec=30, with a oneshot service calling the fixed reviewed command above. Use explicit working directory and paths; do not activate until native binaries, host identity, privacy/security, Shared Storage destination, restore and timer tests qualify. Verify failure handling and stale detection independently; alert via existing authorized ntfy route, not a new topic. Mesh, Identity, Open Sync, Wardveil, GoreeShield and UI integration remain unqualified; no remote capability or release designation.
+
+Tests: `python3 -B tests/server_inventory.py` (synthetic success, capacity mismatch, slot mismatch and symlink refusal). Live integration and scheduler acceptance are separate gates.
