@@ -10,6 +10,7 @@ import stat
 import tempfile
 from inventory_toolchain import read_aggregate
 from inventory_exchange import private_dir
+from inventory_admission import evaluate
 
 CAP = 96
 LIMIT = 1024 * 1024
@@ -38,7 +39,7 @@ def timestamp(value):
         raise ValueError("timezone required")
     return t
 
-def projection(path,now):
+def projection(path,now,signature_status=None):
     obj,raw=load(path)
     rows,checked_digest,age=read_aggregate(path,now)
     if checked_digest!=digest(raw):
@@ -53,6 +54,9 @@ def projection(path,now):
     probes=t["probes"]
     if [p["tool"] for p in probes]!=list(TOOLS) or any(p["state"] not in ("verified_local_preview","unavailable_or_invalid") for p in probes):
         raise ValueError("invalid probes")
+    admission=evaluate(signature_status,rows,t.get("aggregate_sha256"),now) if signature_status is not None else {"admitted":False,"state":"not_checked"}
+    embedded=t.get("signature_admission",{})
+    admitted=bool(admission["admitted"] and embedded.get("admitted") is True and embedded.get("status_sha256")==admission.get("status_sha256"))
     hosts=[]
     for row in rows:
         h={"slot":row["slot"],"state":row["state"]}
@@ -64,7 +68,7 @@ def projection(path,now):
             h.update({k:o[k] for k in ("observed_at","platform","logical_cpus","memory_total_bytes","root_total_bytes","root_use_percent","capacity_crosscheck")})
         hosts.append(h)
     return {"observed_at":obj["evaluated_at"],"source_sha256":digest(raw),"report_fresh":age<=1800,
-            "hosts":hosts,"tools":{p["tool"]:p["state"] for p in probes}}
+            "hosts":hosts,"tools":{p["tool"]:p["state"] for p in probes},"signature_admitted":admitted}
 
 def changes(old,new):
     if old is None: return ["initial_observation"]
@@ -78,6 +82,7 @@ def changes(old,new):
         if tier(a)!=tier(b): result.append(b["slot"]+":root_usage_tier")
     for name in TOOLS:
         if old["tools"][name]!=new["tools"][name]: result.append(name+":readiness")
+    if old.get("signature_admitted",False)!=new["signature_admitted"]: result.append("report:signature_admission")
     if old["report_fresh"]!=new["report_fresh"]: result.append("report:freshness")
     return result
 
@@ -99,7 +104,7 @@ def write(path,obj):
     finally:
         if tmp is not None and tmp.exists():tmp.unlink()
 
-def update(report,history,now):
+def update(report,history,now,signature_status=None):
     history=Path(history);private_dir(history.parent)
     if Path(report).resolve()==history.resolve(): raise ValueError("separate output required")
     lock=os.open(history.parent/".inventory-journal.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
@@ -107,7 +112,7 @@ def update(report,history,now):
         s=os.fstat(lock)
         if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1: raise ValueError("unsafe lock")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        latest=projection(report,now)
+        latest=projection(report,now,signature_status)
         if history.exists() or history.is_symlink():
             prior,_=load(history)
             if prior.get("kind")!="private-inventory-journal" or prior.get("schema_version")!=1: raise ValueError("unexpected history")
@@ -124,7 +129,8 @@ def update(report,history,now):
         result={"schema_version":1,"kind":"private-inventory-journal","capacity":CAP,
                 "evaluated_at":now.isoformat(),"entries":entries,
                 "publication_preview":{"canonical_write_performed":False,"identity_attested":False,
-                    "report_fresh":latest["report_fresh"],"hosts":latest["hosts"],"tools":latest["tools"],
+                    "report_fresh":latest["report_fresh"],"signature_admitted":latest["signature_admitted"],
+                    "hosts":latest["hosts"] if latest["signature_admitted"] else [{"slot":h["slot"],"state":"not_admitted"} for h in latest["hosts"]],"tools":latest["tools"],
                     "source_sha256":latest["source_sha256"],"changes":delta}}
         write(history,result)
         return result
@@ -133,12 +139,13 @@ def update(report,history,now):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report",required=True,type=Path);p.add_argument("--history",required=True,type=Path)
+    p.add_argument("--signature-status",required=True,type=Path)
     a=p.parse_args()
     try:
-        result=update(a.report,a.history,dt.datetime.now(dt.timezone.utc))
+        result=update(a.report,a.history,dt.datetime.now(dt.timezone.utc),a.signature_status)
         print("inventory journal and publication preview readback verified")
         q=result["publication_preview"]
-        return 0 if q["report_fresh"] and all(h["state"]=="fresh" and h.get("capacity_crosscheck")=="matched" for h in q["hosts"]) and all(v=="verified_local_preview" for v in q["tools"].values()) else 3
+        return 0 if q["signature_admitted"] and q["report_fresh"] and all(h["state"]=="fresh" and h.get("capacity_crosscheck")=="matched" for h in q["hosts"]) and all(v=="verified_local_preview" for v in q["tools"].values()) else 3
     except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError):
         p.exit(1,"inventory journal refused; inspect private state\n")
 if __name__=="__main__":raise SystemExit(main())

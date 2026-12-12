@@ -43,6 +43,7 @@ jobs:
       - run: python3 -B tests/inventory_toolchain.py
       - run: python3 -B tests/inventory_journal.py
       - run: python3 -B tests/inventory_signatures.py
+      - run: python3 -B tests/inventory_admission.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
@@ -100,6 +101,7 @@ jobs:
       - run: python3 -B tests/inventory_toolchain.py
       - run: python3 -B tests/inventory_journal.py
       - run: python3 -B tests/inventory_signatures.py
+      - run: python3 -B tests/inventory_admission.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
