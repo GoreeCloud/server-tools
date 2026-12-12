@@ -81,10 +81,29 @@ def fetch(config,state):
         p=Path(d)/"receipt"
         def limit():resource.setrlimit(resource.RLIMIT_FSIZE,(8192,8192))
         r=subprocess.run(["/usr/bin/sftp","-F",str(config),"-b","-","goreecloud-extended-storage"],input=("get /Receipts/"+NAME+" "+str(p)+"\n").encode(),capture_output=True,timeout=12,preexec_fn=limit)
-        if r.returncode!=0:raise ValueError("transport failed")
+        if r.returncode!=0:
+            if b"close remote" not in r.stderr.lower() or b"failure" not in r.stderr.lower():
+                raise ValueError("transport failed")
+            # Discard all bytes from failed SFTP; qualify independent mounted read.
+            return fetch_close_fallback(config)
         raw=p.read_bytes()
         if len(raw)>8192:raise ValueError("oversize")
         return raw
+
+def fetch_close_fallback(config):
+    mount=Path(config).parent/"mount"
+    def check():
+        p=subprocess.run(["/usr/bin/findmnt","-J","-M",str(mount),"-o","SOURCE,TARGET,FSTYPE,OPTIONS"],capture_output=True,check=True,timeout=3)
+        rows=json.loads(p.stdout)["filesystems"]
+        if len(rows)!=1:raise ValueError("mount identity")
+        r=rows[0]
+        if r["source"]!="goreecloud-extended-storage:/" or r["target"]!=str(mount) or r["fstype"]!="fuse.sshfs" or not {"rw","nodev","nosuid","noexec","default_permissions"}<=set(r["options"].split(",")):raise ValueError("mount identity")
+    check()
+    p=subprocess.run(["/usr/bin/sftp","-F",str(config),"-b","-","goreecloud-extended-storage"],input=("ls -l /Receipts/"+NAME+"\n").encode(),capture_output=True,check=True,timeout=5)
+    code="import sys,os,stat; p=sys.argv[1]; fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK); s=os.fstat(fd); assert stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o700 and s.st_nlink==1; b=os.read(fd,8193); os.close(fd); assert 0<len(b)<=8192; sys.stdout.buffer.write(b)"
+    p=subprocess.run(["/usr/bin/python3","-I","-B","-c",code,str(mount/"Receipts"/NAME)],capture_output=True,check=True,timeout=5)
+    check()
+    return p.stdout
 
 def verify(raw,keyfile,pin,state,at):
     o,sig=parse(raw,at)
