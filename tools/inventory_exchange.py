@@ -156,8 +156,11 @@ def main():
             if not all((a.slot,a.source,a.receipts)):
                 p.error("publication arguments required")
             private_dir(a.source.parent)
-            fd=os.open(a.source.parent,os.O_RDONLY|os.O_DIRECTORY)
+            fd=os.open(a.source.parent/".inventory-exchange.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
             try:
+                info=os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1:
+                    raise ValueError("unsafe exchange lock")
                 fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 publish(a.source,a.mount,a.receipts,a.fstype,a.slot)
             finally:
@@ -170,7 +173,7 @@ def main():
             replace(a.output,obj)
             print("fleet aggregate readback verified")
             if any(r["state"]!="fresh" or r["observation"]["capacity_crosscheck"]!="matched" for r in obj["hosts"]):
-                return 1
+                return 3
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
         p.exit(1,"inventory exchange failed; inspect private state before retry\n")
     return 0
