@@ -100,6 +100,46 @@ def collect(a):
     return {"schema":1,"kind":"extended-inventory-preview","slot":a.slot,"observed_at":now().isoformat(),"identity_attested":False,"sections":{
         "hardware":probe(hardware),"packages":probe(lambda:packages(server,a.ucli)),"system_services":probe(lambda:services(server)),
         "docker":probe(docker),"podman":probe(podman),"goreecloud_containers":{"state":"not_qualified"}}}
+def exact(d,keys):
+    if type(d) is not dict or set(d)!=set(keys):raise ValueError("unexpected data fields")
+
+def validate_data(k,d):
+    if k=="hardware":
+        exact(d,("architecture","cpu_model","logical_cpus","threads_per_core","cores_per_socket","sockets","disks"))
+        version(d["architecture"])
+        if not isinstance(d["cpu_model"],str) or not re.fullmatch(r"[A-Za-z0-9 ()@.,_+/-]{1,160}",d["cpu_model"]):raise ValueError("model")
+        for key in ("logical_cpus","threads_per_core","cores_per_socket","sockets"):
+            if number(d[key])==0:raise ValueError("cpu topology")
+        if type(d["disks"]) is not list or len(d["disks"])>64:raise ValueError("disk bound")
+        for x in d["disks"]:
+            exact(x,("bytes","rotational_reported","transport"));number(x["bytes"])
+            if type(x["rotational_reported"]) is not bool or x["transport"] not in (None,"usb","nvme","sata","sas","scsi","virtio","ata","mmc"):raise ValueError("disk")
+    elif k=="packages":
+        fields=("records","installed","residual_config","transitional","reinstall_required","held_selections","dpkg_query_installed")
+        exact(d,(*fields,"installed_count_matched","manifest_sha256","managers"))
+        counts(d,fields)
+        if d["installed"]>d["records"] or type(d["installed_count_matched"]) is not bool or d["installed_count_matched"]!=(d["installed"]==d["dpkg_query_installed"]):raise ValueError("package count")
+        if not isinstance(d["manifest_sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",d["manifest_sha256"]):raise ValueError("package digest")
+        if type(d["managers"]) is not list or any(x not in MANAGERS for x in d["managers"]) or d["managers"]!=sorted(set(d["managers"])):raise ValueError("managers")
+    elif k=="system_services":
+        fields=("total","active","inactive","failed","transitioning","other","not_loaded")
+        exact(d,fields);counts(d,fields)
+        if d["total"]!=sum(d[x] for x in ("active","inactive","failed","transitioning","other")) or d["not_loaded"]>d["total"]:raise ValueError("service counts")
+    elif k in ("docker","podman"):
+        if d.get("installed") is False:exact(d,("installed",));return
+        if d.get("installed") is not True:raise ValueError("installation")
+        version(d["client_version"])
+        if k=="podman":
+            exact(d,("installed","client_version","runtime_inventory"))
+            if d["runtime_inventory"]!="not_probed_to_avoid_initialization":raise ValueError("scope")
+        elif d.get("local_runtime")=="observed":
+            exact(d,("installed","client_version","local_runtime","server_version","containers"));version(d["server_version"])
+            exact(d["containers"],STATES);counts(d["containers"],STATES)
+        else:
+            exact(d,("installed","client_version","local_runtime"))
+            if d["local_runtime"]!="unavailable":raise ValueError("runtime")
+    else:raise ValueError("unqualified section")
+
 def validate(o,slot,at):
     if type(o) is not dict or set(o)!={"schema","kind","slot","observed_at","identity_attested","sections"} or type(o["schema"]) is not int or o["schema"]!=1 or o["kind"]!="extended-inventory-preview" or o["slot"]!=slot or o["identity_attested"] is not False or not 0<=age(o["observed_at"],at)<=7200:raise ValueError("scope")
     sections=o["sections"]
@@ -107,7 +147,8 @@ def validate(o,slot,at):
     # Strict exact envelope and bounded signed projection; collectors own fixed data shape.
     for k,v in sections.items():
         if type(v) is not dict or v.get("state") not in ("observed","unavailable_or_invalid","not_qualified") or set(v)!=({"state","data"} if v.get("state")=="observed" else {"state"}):raise ValueError("section")
-        if v.get("state")=="observed" and type(v["data"]) is not dict:raise ValueError("section data")
+        if v.get("state")=="observed":validate_data(k,v["data"])
+        if k=="goreecloud_containers" and v["state"]!="not_qualified":raise ValueError("unqualified runtime")
     if len(canon(o))>32768:raise ValueError("size")
     return o
 def publish(a):
@@ -133,7 +174,17 @@ def publish(a):
         if tmp is not None and tmp.exists():tmp.unlink()
     return 0 if all(v["state"]=="observed" for k,v in o["sections"].items() if k!="goreecloud_containers") else 3
 def aggregate(a):
-    pw=pinned(a.passwordless,a.passwordless_sha);rows=[]
+    pw=pinned(a.passwordless,a.passwordless_sha);rows=[];marks={}
+    from inventory_journal import load
+    if a.output.exists() or a.output.is_symlink():
+        prior,_=load(a.output)
+        if prior.get("kind")!="extended-fleet-preview" or prior.get("schema")!=1:raise ValueError("prior scope")
+        marks=dict(prior.get("watermarks",{}))
+        if not marks:
+            for row in prior["hosts"]:
+                if row.get("state")=="signature_matched":
+                    old=row["observation"];marks[row["slot"]]={"observed_at":old["observed_at"],"digest":challenge(old)}
+        if not set(marks)<=set(SLOTS):raise ValueError("watermarks")
     for slot,path,key,pin in zip(SLOTS,(a.home,a.vps),(a.home_key,a.vps_key),(a.home_pin,a.vps_pin)):
         row={"slot":slot,"state":"unavailable_or_invalid"}
         try:
@@ -144,10 +195,16 @@ def aggregate(a):
             data=(challenge(o)+"\n"+public_key(key,pin)+"\n"+sig).encode("ascii")
             p=subprocess.run([pw,"--json","proof","verify"],input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True,env=ENV)
             if json.loads(p.stdout)!={"schema":1,"status":"signature_matches_supplied_tuple","freshness_verified":False,"trusted":False,"authorized":False}:raise ValueError("proof")
+            mark={"observed_at":o["observed_at"],"digest":challenge(o)}
+            old=marks.get(slot)
+            if old:
+                t=dt.datetime.fromisoformat(mark["observed_at"]);last=dt.datetime.fromisoformat(old["observed_at"])
+                if t<last or (t==last and mark!=old):raise ValueError("rollback or mutation")
+            marks[slot]=mark
             row.update(state="signature_matched",observation=o)
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
         rows.append(row)
-    write(a.output,{"schema":1,"kind":"extended-fleet-preview","evaluated_at":now().isoformat(),"identity_attested":False,"hosts":rows})
+    write(a.output,{"schema":1,"kind":"extended-fleet-preview","evaluated_at":now().isoformat(),"identity_attested":False,"hosts":rows,"watermarks":marks})
     return 0 if all(r["state"]=="signature_matched" for r in rows) else 3
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
