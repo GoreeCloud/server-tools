@@ -1,0 +1,172 @@
+"""Cross-host inventory heartbeat and bounded authenticated notification relay."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import runpy
+import stat
+import subprocess
+import tempfile
+import fcntl
+from inventory_exchange import private_dir, mounted
+from inventory_journal import load, write
+from inventory_admission import age
+
+NAME="inventory-health-status-v1.json"
+NAMESPACE="goreecloud-inventory-health-v1"
+MAX_AGE=1200
+DOMAIN=b"goreecloud-inventory-health-v1\0"
+ENV={"PATH":"/usr/bin:/bin","LC_ALL":"C"}
+STATES=("healthy","fault")
+
+def canonical(o):
+    return json.dumps(o,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+
+def message(o):
+    return hashlib.sha256(DOMAIN+canonical(o)).hexdigest().encode("ascii")
+
+def read_private(p,shared=False):
+    p=Path(p);private_dir(p.parent)
+    fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        s=os.fstat(f.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode) not in ((0o600,0o700) if shared else (0o600,)) or s.st_nlink!=1:raise ValueError("unsafe file")
+        raw=f.read(8193)
+    if len(raw)>8192:raise ValueError("oversize input")
+    return raw
+
+def parse(raw,at):
+    if len(raw)>8192:raise ValueError("oversize")
+    e=json.loads(raw)
+    if set(e)!={"payload","signature"}:raise ValueError("envelope")
+    o=e["payload"];sig=e["signature"]
+    if set(o)!={"schema","slot","evaluated_at","state"} or o["schema"]!=1 or o["slot"]!="home-server" or o["state"] not in STATES:raise ValueError("scope")
+    if not 0<=age(o["evaluated_at"],at)<=MAX_AGE:raise ValueError("stale")
+    if not isinstance(sig,str) or len(sig)>4096 or not sig.startswith("-----BEGIN SSH SIGNATURE-----\n") or not sig.endswith("-----END SSH SIGNATURE-----\n"):raise ValueError("signature")
+    return o,sig
+
+def publish(a,at):
+    health,_=load(a.health)
+    if health.get("schema_version")!=1 or health.get("kind")!="private-inventory-health" or health.get("identity_attested") is not False or not 0<=age(health["evaluated_at"],at)<=120:raise ValueError("fresh health evaluation required")
+    if not isinstance(health["issues"],list) or not isinstance(health["transition"]["active_issues"],list):raise ValueError("health schema")
+    o={"schema":1,"slot":"home-server","evaluated_at":health["evaluated_at"],"state":"fault" if health["issues"] or health["transition"]["active_issues"] else "healthy"}
+    key=Path(a.key);private_dir(key.parent);s=key.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:raise ValueError("unsafe key")
+    sig=subprocess.run(["/usr/bin/ssh-keygen","-Y","sign","-f",str(key),"-n",NAMESPACE],input=message(o),capture_output=True,timeout=8,check=True,env=ENV).stdout.decode("ascii")
+    dest=mounted(a.mount,a.receipts,"fuseblk")/NAME
+    if dest.exists() or dest.is_symlink():
+        oldraw=read_private(dest,True);old=json.loads(oldraw)["payload"]
+        oldt=dt.datetime.fromisoformat(old["evaluated_at"]);newt=dt.datetime.fromisoformat(o["evaluated_at"])
+        if oldt>newt or (oldt==newt and old!=o):raise ValueError("rollback")
+    raw=canonical({"payload":o,"signature":sig})+b"\n";parse(raw,at)
+    tmp=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=dest.parent,prefix=".inventory-health-",delete=False) as f:
+            tmp=Path(f.name);f.write(raw);f.flush();os.fsync(f.fileno())
+        os.replace(tmp,dest)
+        fd=os.open(dest.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        if read_private(dest,True)!=raw:raise ValueError("readback")
+    finally:
+        if tmp is not None and tmp.exists():tmp.unlink()
+
+def fetch(config,state):
+    # Existing scoped SFTP route only. Never accept bytes from failed transfer.
+    with tempfile.TemporaryDirectory(dir=state,prefix=".health-fetch-") as d:
+        p=Path(d)/"receipt"
+        def limit():resource.setrlimit(resource.RLIMIT_FSIZE,(8192,8192))
+        r=subprocess.run(["/usr/bin/sftp","-F",str(config),"-b","-","goreecloud-extended-storage"],input=("get /Receipts/"+NAME+" "+str(p)+"\n").encode(),capture_output=True,timeout=12,preexec_fn=limit)
+        if r.returncode!=0:raise ValueError("transport failed")
+        raw=p.read_bytes()
+        if len(raw)>8192:raise ValueError("oversize")
+        return raw
+
+def verify(raw,keyfile,pin,state,at):
+    o,sig=parse(raw,at)
+    key=read_private(keyfile)
+    if hashlib.sha256(key).hexdigest()!=pin:raise ValueError("pin mismatch")
+    bits=key.decode("ascii").strip().split()
+    if len(bits)!=3 or bits[0]!="ssh-ed25519" or not re.fullmatch(r"[A-Za-z0-9+/=]{40,100}",bits[1]) or bits[2]!="inventory-preview-only":raise ValueError("invalid key")
+    with tempfile.TemporaryDirectory(dir=state,prefix=".health-verify-") as d:
+        p=Path(d);allowed=p/"allowed";signature=p/"signature"
+        allowed.write_text("inventory-health namespaces=\""+NAMESPACE+"\" "+" ".join(bits[:2])+"\n");signature.write_text(sig)
+        subprocess.run(["/usr/bin/ssh-keygen","-Y","verify","-f",str(allowed),"-I","inventory-health","-n",NAMESPACE,"-s",str(signature)],input=message(o),capture_output=True,timeout=8,check=True,env=ENV)
+    return o
+
+def observed(old,o):
+    if o is None:return "unverified"
+    mark=old.get("watermark")
+    if mark:
+        t=dt.datetime.fromisoformat(o["evaluated_at"]);prev=dt.datetime.fromisoformat(mark["evaluated_at"])
+        if t<prev or (t==prev and o!=mark):return "unverified"
+    return o["state"]
+
+def decide(old,state,sample):
+    active=old.get("active","healthy")
+    n=old.get("healthy_samples",0);last=old.get("last_healthy")
+    if state!="healthy":return state,0,None
+    if active=="healthy":return "healthy",0,None
+    if sample is not None and sample!=last:n+=1;last=sample
+    return ("healthy",0,None) if n>=2 else (active,n,last)
+
+def deliver(adapter,pin,text):
+    p=Path(adapter);s=p.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or s.st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=pin:raise ValueError("adapter not reviewed")
+    # Existing authenticated category adapter; no credentials read by this script.
+    return runpy.run_path(str(p))["notify"](text,"services") is True
+
+def monitor(a,at):
+    state=private_dir(a.state);out=state/"external-health-current.json"
+    old={}
+    if out.exists() or out.is_symlink():
+        old,_=load(out)
+        if old.get("kind")!="private-inventory-external-health":raise ValueError("state schema")
+    o=None
+    try:o=verify(fetch(a.config,state),a.key,a.key_pin,state,at)
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):pass
+    status=observed(old,o)
+    active,n,last=decide(old,status,o["evaluated_at"] if o else None)
+    previous=old.get("delivered","healthy")
+    attempts=old.get("attempts",0) if old.get("active")==active else 0
+    record={"schema_version":1,"kind":"private-inventory-external-health","evaluated_at":at.isoformat(),
+            "observed":status,"active":active,"healthy_samples":n,"last_healthy":last,
+            "watermark":o if o and status!="unverified" else old.get("watermark"),
+            "delivered":previous,"attempts":attempts,"notification":"unchanged","identity_attested":False}
+    if previous!=active:
+        if attempts>=3:record["notification"]="delivery_unresolved"
+        else:
+            record["attempts"]=attempts+1;record["notification"]="attempt_pending"
+            write(out,record)
+            texts={"healthy":"GoreeCloud inventory: verified pipeline recovery.","fault":"GoreeCloud inventory: signed pipeline status reports a fault.","unverified":"GoreeCloud inventory: Home Server pipeline status is unavailable or unverified."}
+            try:accepted=deliver(a.adapter,a.adapter_pin,texts[active])
+            except Exception:accepted=False
+            if accepted:record.update(delivered=active,attempts=0,notification="accepted_by_ntfy")
+            else:record["notification"]="delivery_failed"
+    write(out,record)
+    print("external inventory status",status,"notification",record["notification"])
+    return 0 if active=="healthy" and record["notification"] not in ("delivery_failed","delivery_unresolved") else 3
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
+    pub=sub.add_parser("publish");mon=sub.add_parser("monitor")
+    for x in ("health","key","mount","receipts"):pub.add_argument("--"+x,required=True,type=Path)
+    for x in ("state","config","key","adapter"):mon.add_argument("--"+x,required=True,type=Path)
+    for x in ("key-pin","adapter-pin"):mon.add_argument("--"+x,required=True)
+    a=p.parse_args();at=dt.datetime.now(dt.timezone.utc)
+    try:
+        if a.mode=="publish":
+            publish(a,at);print("signed health heartbeat readback verified");return 0
+        fd=os.open(private_dir(a.state)/".external-health.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            s=os.fstat(fd)
+            if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:raise ValueError("unsafe lock")
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            return monitor(a,at)
+        finally:os.close(fd)
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):p.exit(1,"external inventory health refused\n")
+if __name__=="__main__":raise SystemExit(main())
