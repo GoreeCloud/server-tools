@@ -10,7 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from inventory_exchange import mounted, private_dir
+from inventory_exchange import mounted, private_dir, add_mount_arguments, refusal
 from inventory_journal import write
 from inventory_signatures import bounded, public_key
 from inventory_toolchain import pinned
@@ -157,7 +157,7 @@ def publish(a):
     if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:raise ValueError("key")
     sig=subprocess.run(["/usr/bin/ssh-keygen","-Y","sign","-f",str(k),"-n",NS],input=challenge(o).encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=8,check=True,env=ENV).stdout.decode("ascii")
     raw=canon({"observation":o,"signature":sig})+b"\n"
-    dest=mounted(a.mount,a.receipts,a.fstype)/NAME
+    dest=mounted(a.mount,a.receipts,a.fstype,a.mount_uuid)/NAME
     if dest.exists() or dest.is_symlink():
         old=json.loads(bounded(dest,True))["observation"]
         if dt.datetime.fromisoformat(old["observed_at"])>=dt.datetime.fromisoformat(o["observed_at"]):raise ValueError("rollback")
@@ -191,7 +191,7 @@ def aggregate(a):
         key,pin=bindings[slot]
         row={"slot":slot,"state":"unavailable_or_invalid"}
         try:
-            e=json.loads(bounded(mounted(a.mount,path,"fuseblk")/NAME,True))
+            e=json.loads(bounded(mounted(a.mount,path,a.fstype,a.mount_uuid)/NAME,True))
             if set(e)!={"observation","signature"}:raise ValueError("envelope")
             o=validate(e["observation"],slot,now());sig=e["signature"]
             if not isinstance(sig,str) or len(sig)>16384:raise ValueError("signature")
@@ -216,8 +216,9 @@ def main():
     c=sub.add_parser("collect");g=sub.add_parser("aggregate")
     for x in (c,g):
         for n in ("mount","output"):x.add_argument("--"+n,required=True,type=Path)
-    for n in ("server","server-sha","ucli","key","receipts","fstype"):c.add_argument("--"+n,required=True)
+    for n in ("server","server-sha","ucli","key","receipts"):c.add_argument("--"+n,required=True)
     c.add_argument("--slot",choices=SLOTS,required=True)
+    add_mount_arguments(c);add_mount_arguments(g,"fuseblk")
     for n in ("home","vps"):g.add_argument("--"+n,type=Path,required=True)
     for n in ("home-key","vps-key"):g.add_argument("--"+n,type=Path)
     for n in ("passwordless","passwordless-sha"):g.add_argument("--"+n,required=True)
@@ -228,5 +229,5 @@ def main():
     try:
         code=publish(a) if a.mode=="collect" else aggregate(a)
         print("extended inventory readback verified");return code
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):p.exit(1,"extended inventory refused\n")
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:p.exit(1,f"extended inventory refused ({refusal(error)})\n")
 if __name__=="__main__":raise SystemExit(main())

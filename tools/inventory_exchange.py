@@ -12,6 +12,8 @@ import fcntl
 
 NAME = "inventory-preview-current.json"
 SLOTS = ("home-server", "vps-ecosystem")
+FSTYPES = ("fuseblk", "fuse.sshfs", "ext4")
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9A-F]{16}")
 COUNTERS = ("logical_cpus", "memory_total_bytes", "memory_available_bytes",
             "swap_total_bytes", "swap_free_bytes", "root_total_bytes",
             "root_used_bytes", "root_available_bytes", "root_use_percent")
@@ -65,19 +67,41 @@ def read(path, slot, shared=False):
         raise ValueError("oversize observation")
     return validate(json.loads(data),slot)
 
-def mounted(mount, directory, fstype):
+class MountMismatch(ValueError):
+    """Observed filesystem is not the explicitly expected mount."""
+
+def mounted(mount, directory, fstype, uuid=None):
+    """Return the private directory only when it sits on the expected mount.
+
+    ext4 is also the usual root and general-purpose disk type, so its type and
+    mount point alone do not identify a drive: an enrolled UUID is mandatory.
+    """
+    if fstype not in FSTYPES:
+        raise ValueError("unsupported filesystem type")
+    if uuid is not None and (fstype=="fuse.sshfs" or not UUID.fullmatch(uuid)):
+        raise ValueError("invalid filesystem UUID")
+    if fstype=="ext4" and uuid is None:
+        raise ValueError("ext4 requires an enrolled filesystem UUID")
     p=private_dir(directory)
     mount=Path(mount)
     if not mount.is_absolute() or mount.resolve()!=mount or not p.is_relative_to(mount):
         raise ValueError("unexpected mount boundary")
-    r=subprocess.run(["/usr/bin/findmnt","-n","-T",str(p),"-o","TARGET,FSTYPE"],
+    r=subprocess.run(["/usr/bin/findmnt","-J","-T",str(p),"-o","TARGET,FSTYPE,UUID"],
                      check=True,capture_output=True,text=True,timeout=5)
-    if r.stdout.strip()!=f"{mount} {fstype}":
-        # findmnt may align fields or escape space characters; mount itself has no spaces.
-        parts=r.stdout.split()
-        if parts != [str(mount),fstype]:
-            raise ValueError("mount identity mismatch")
+    rows=json.loads(r.stdout)["filesystems"]
+    if len(rows)!=1 or rows[0]["target"]!=str(mount) or rows[0]["fstype"]!=fstype:
+        raise MountMismatch("mount identity mismatch")
+    if uuid is not None and rows[0].get("uuid")!=uuid:
+        raise MountMismatch("filesystem UUID mismatch")
     return p
+
+def add_mount_arguments(parser, default=None):
+    parser.add_argument("--fstype",required=default is None,default=default,choices=FSTYPES)
+    parser.add_argument("--mount-uuid",help="enrolled filesystem UUID; mandatory for ext4")
+
+def refusal(error):
+    """Fixed, non-sensitive reason; never includes paths or identifiers."""
+    return "mount_identity_mismatch" if isinstance(error,MountMismatch) else "refused"
 
 def replace(path, value, slot=None, shared=False):
     path=Path(path)
@@ -116,25 +140,28 @@ def replace(path, value, slot=None, shared=False):
         if temp is not None and temp.exists():
             temp.unlink()
 
-def publish(source,mount,receipts,fstype,slot):
+def publish(source,mount,receipts,fstype,slot,uuid=None):
     obj=read(source,slot)
     if (now()-dt.datetime.fromisoformat(obj["observed_at"])).total_seconds()>1800:
         raise ValueError("stale local observation")
-    path=mounted(mount,receipts,fstype)/NAME
+    path=mounted(mount,receipts,fstype,uuid)/NAME
     replace(path,obj,slot,shared=True)
     return obj
 
-def aggregate(mount,home,vps,fstype):
+def aggregate(mount,home,vps,fstype,uuid=None):
     rows=[]
     for slot,p in zip(SLOTS,(home,vps)):
         row={"slot":slot,"state":"unavailable","online_attested":False}
         try:
-            d=mounted(mount,p,fstype)
+            d=mounted(mount,p,fstype,uuid)
             obj=read(d/NAME,slot,True)
             age=max(0,int((now()-dt.datetime.fromisoformat(obj["observed_at"])).total_seconds()))
             row.update(state="stale" if age>1800 else "fresh",age_seconds=age,observation=obj)
         except FileNotFoundError:
             row["state"]="missing"
+        except MountMismatch:
+            # Existing readers accept a fixed state set, so keep it and add detail.
+            row.update(state="invalid",reason="mount_identity_mismatch")
         except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
             row["state"]="invalid"
         rows.append(row)
@@ -145,7 +172,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode",choices=("publish","aggregate"))
     p.add_argument("--mount",required=True,type=Path)
-    p.add_argument("--fstype",required=True,choices=("fuseblk","fuse.sshfs"))
+    add_mount_arguments(p)
     p.add_argument("--slot",choices=SLOTS)
     p.add_argument("--source",type=Path); p.add_argument("--receipts",type=Path)
     p.add_argument("--home",type=Path); p.add_argument("--vps",type=Path)
@@ -162,20 +189,20 @@ def main():
                 if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o600 or info.st_nlink!=1:
                     raise ValueError("unsafe exchange lock")
                 fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                publish(a.source,a.mount,a.receipts,a.fstype,a.slot)
+                publish(a.source,a.mount,a.receipts,a.fstype,a.slot,a.mount_uuid)
             finally:
                 os.close(fd)
             print("inventory publication readback verified")
         else:
             if not all((a.home,a.vps,a.output)):
                 p.error("aggregation arguments required")
-            obj=aggregate(a.mount,a.home,a.vps,a.fstype)
+            obj=aggregate(a.mount,a.home,a.vps,a.fstype,a.mount_uuid)
             replace(a.output,obj)
             print("fleet aggregate readback verified")
             if any(r["state"]!="fresh" or r["observation"]["capacity_crosscheck"]!="matched" for r in obj["hosts"]):
                 return 3
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
-        p.exit(1,"inventory exchange failed; inspect private state before retry\n")
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+        p.exit(1,f"inventory exchange failed ({refusal(error)}); inspect private state before retry\n")
     return 0
 if __name__=="__main__":
     raise SystemExit(main())

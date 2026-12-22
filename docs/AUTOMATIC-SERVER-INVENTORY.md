@@ -67,3 +67,11 @@ Regular signature verification, extended aggregation and external heartbeat moni
 ### Policy-bound downstream admission preview
 
 Coordinator, journal and watchdog accept an independently configured expected policy generation and digest pair. Policy-mode verification status is refused by legacy consumers; policy-aware consumers reject missing or mismatched policy binding, even within the ordinary freshness window. Journal and watchdog independently compare embedded coordinator admission to the current status digest and expected policy. Journal suppresses counters on refusal and tracks policy changes. This is source qualification, not live policy distribution, activation or revocation. Consumers must receive the trusted expectation through a separately qualified owner-controlled channel. Old output remains time-bound; no policy cutover is authorized by this preview.
+
+### Enrolled filesystem identity for local shared storage
+
+Commands that touch the shared mount accept `--fstype fuseblk`, `fuse.sshfs` or `ext4`, plus `--mount-uuid UUID`. ext4 is also the usual root and general-purpose disk type, so ext4 always requires the enrolled filesystem UUID: a missing drive that falls through to the root filesystem, or a different disk mounted at the same path, is refused. A UUID is optional for fuseblk and rejected for fuse.sshfs, which has none; remote callers are unchanged. `inventory_extended.py aggregate` and `inventory_external_health.py publish` previously assumed fuseblk; that remains their default when `--fstype` is omitted.
+
+Refusals name a fixed reason, `mount_identity_mismatch` or `refused`, and never print paths or identifiers. A mismatched host row in the aggregate keeps the existing `invalid` state and adds `"reason": "mount_identity_mismatch"`, so existing readers still accept the report. A filesystem UUID identifies a filesystem, not trusted hardware: reformatting changes it, and an owner-equivalent actor can set it. After reformatting or replacing a drive, update the expected type and UUID together and confirm every publisher and aggregator refreshes. Take the UUID from the device itself, and keep real values out of this repository.
+
+Test: `python3 -B tests/inventory_mount_identity.py` (synthetic; included in both CI jobs).

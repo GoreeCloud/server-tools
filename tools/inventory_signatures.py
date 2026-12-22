@@ -10,7 +10,7 @@ import stat
 import subprocess
 import tempfile
 import fcntl
-from inventory_exchange import private_dir, read, validate, mounted, now
+from inventory_exchange import private_dir, read, validate, mounted, now, add_mount_arguments, refusal
 from inventory_toolchain import pinned, read_aggregate
 from inventory_journal import write, load
 
@@ -81,7 +81,7 @@ def publish(a):
         s=os.fstat(fd)
         if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:raise ValueError("unsafe lock")
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        dest=mounted(a.mount,a.receipts,a.fstype)/NAME
+        dest=mounted(a.mount,a.receipts,a.fstype,a.mount_uuid)/NAME
         e=sign(a.source,a.key,a.slot)
         if dest.exists() or dest.is_symlink():
             old,_=parse(bounded(dest,True),a.slot)
@@ -130,7 +130,7 @@ def verify(a):
     for row,path in zip(rows,(a.home,a.vps)):
         slot=row["slot"];k,sha=bindings[slot];result={"slot":slot,"state":"unavailable_or_invalid"}
         try:
-            obj,sig=parse(bounded(mounted(a.mount,path,a.fstype)/NAME,True),slot)
+            obj,sig=parse(bounded(mounted(a.mount,path,a.fstype,a.mount_uuid)/NAME,True),slot)
             verify_tuple(binary,public_key(k,sha),obj,sig)
             state=classify(obj,row.get("observation"),old.get(slot),now())
             result["state"]=state
@@ -153,7 +153,7 @@ def main():
     ver=sub.add_parser("verify")
     for x in (signp,ver):
         x.add_argument("--mount",required=True,type=Path)
-        x.add_argument("--fstype",required=True,choices=("fuseblk","fuse.sshfs"))
+        add_mount_arguments(x)
     for name in ("source","key","receipts"):signp.add_argument("--"+name,required=True,type=Path)
     signp.add_argument("--slot",required=True,choices=SLOTS)
     for name in ("aggregate","home","vps","output"):ver.add_argument("--"+name,required=True,type=Path)
@@ -175,6 +175,6 @@ def main():
         finally:os.close(lock)
         print("inventory signature status readback verified")
         return code
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
-        p.exit(1,"inventory signing or verification refused\n")
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:
+        p.exit(1,f"inventory signing or verification refused ({refusal(error)})\n")
 if __name__=="__main__":raise SystemExit(main())

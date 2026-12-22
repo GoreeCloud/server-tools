@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tempfile
 import fcntl
-from inventory_exchange import private_dir, mounted
+from inventory_exchange import private_dir, mounted, add_mount_arguments, refusal
 from inventory_journal import load, write
 from inventory_admission import age
 
@@ -64,7 +64,7 @@ def publish(a,at):
     key=Path(a.key);private_dir(key.parent);s=key.lstat()
     if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or stat.S_IMODE(s.st_mode)!=0o600 or s.st_nlink!=1:raise ValueError("unsafe key")
     sig=subprocess.run(["/usr/bin/ssh-keygen","-Y","sign","-f",str(key),"-n",NAMESPACE],input=message(o),capture_output=True,timeout=8,check=True,env=ENV).stdout.decode("ascii")
-    dest=mounted(a.mount,a.receipts,"fuseblk")/NAME
+    dest=mounted(a.mount,a.receipts,a.fstype,a.mount_uuid)/NAME
     if dest.exists() or dest.is_symlink():
         oldraw=read_private(dest,True);old=json.loads(oldraw)["payload"]
         oldt=dt.datetime.fromisoformat(old["evaluated_at"]);newt=dt.datetime.fromisoformat(o["evaluated_at"])
@@ -204,6 +204,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
     pub=sub.add_parser("publish");mon=sub.add_parser("monitor")
     for x in ("health","key","mount","receipts"):pub.add_argument("--"+x,required=True,type=Path)
+    add_mount_arguments(pub,"fuseblk")
     for x in ("state","config","adapter"):mon.add_argument("--"+x,required=True,type=Path)
     mon.add_argument("--key",type=Path)
     mon.add_argument("--adapter-pin",required=True)
@@ -221,5 +222,5 @@ def main():
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
             return monitor(a,at)
         finally:os.close(fd)
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):p.exit(1,"external inventory health refused\n")
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as error:p.exit(1,f"external inventory health refused ({refusal(error)})\n")
 if __name__=="__main__":raise SystemExit(main())
