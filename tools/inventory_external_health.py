@@ -19,6 +19,7 @@ from inventory_admission import age
 NAME="inventory-health-status-v1.json"
 NAMESPACE="goreecloud-inventory-health-v1"
 MAX_AGE=1200
+RECEIPT_SIZE=1024
 DOMAIN=b"goreecloud-inventory-health-v1\0"
 ENV={"PATH":"/usr/bin:/bin","LC_ALL":"C"}
 STATES=("healthy","fault")
@@ -56,6 +57,12 @@ def parse(raw,at):
     if not isinstance(sig,str) or len(sig)>4096 or not sig.startswith("-----BEGIN SSH SIGNATURE-----\n") or not sig.endswith("-----END SSH SIGNATURE-----\n"):raise ValueError("signature")
     return o,sig
 
+def receipt(o,sig):
+    """Constant-size file: gateways can cache a size, and the state word varies."""
+    raw=canonical({"payload":o,"signature":sig})
+    if len(raw)>=RECEIPT_SIZE:raise ValueError("oversize receipt")
+    return raw.ljust(RECEIPT_SIZE-1)+b"\n"
+
 def publish(a,at):
     health,_=load(a.health)
     if health.get("schema_version")!=1 or health.get("kind")!="private-inventory-health" or health.get("identity_attested") is not False or not 0<=age(health["evaluated_at"],at)<=120:raise ValueError("fresh health evaluation required")
@@ -69,7 +76,7 @@ def publish(a,at):
         oldraw=read_private(dest,True);old=json.loads(oldraw)["payload"]
         oldt=dt.datetime.fromisoformat(old["evaluated_at"]);newt=dt.datetime.fromisoformat(o["evaluated_at"])
         if oldt>newt or (oldt==newt and old!=o):raise ValueError("rollback")
-    raw=canonical({"payload":o,"signature":sig})+b"\n";parse(raw,at)
+    raw=receipt(o,sig);parse(raw,at)
     tmp=None
     try:
         with tempfile.NamedTemporaryFile(dir=dest.parent,prefix=".inventory-health-",delete=False) as f:

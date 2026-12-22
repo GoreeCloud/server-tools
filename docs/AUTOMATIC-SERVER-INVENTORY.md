@@ -75,3 +75,7 @@ Commands that touch the shared mount accept `--fstype fuseblk`, `fuse.sshfs` or 
 Refusals name a fixed reason, `mount_identity_mismatch` or `refused`, and never print paths or identifiers. A mismatched host row in the aggregate keeps the existing `invalid` state and adds `"reason": "mount_identity_mismatch"`, so existing readers still accept the report. A filesystem UUID identifies a filesystem, not trusted hardware: reformatting changes it, and an owner-equivalent actor can set it. After reformatting or replacing a drive, update the expected type and UUID together and confirm every publisher and aggregator refreshes. Take the UUID from the device itself, and keep real values out of this repository.
 
 Test: `python3 -B tests/inventory_mount_identity.py` (synthetic; included in both CI jobs).
+
+### Constant-size health heartbeat
+
+The heartbeat file is padded with spaces to exactly 1024 bytes. A storage gateway can cache a file's size for several minutes. `healthy` and `fault` differ in length, so each status change also changed the size, and the next remote read failed. The monitor then reported `unverified` and lost its recovery progress. The padding is outside the signed payload, existing readers accept it, and older unpadded files stay readable. Update only the publisher; the monitor needs no change.
