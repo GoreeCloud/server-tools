@@ -10,7 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
-from inventory_exchange import mounted, private_dir, add_mount_arguments, refusal
+from inventory_exchange import mounted, private_dir, add_mount_arguments, expected_mount, refusal
 from inventory_journal import write
 from inventory_signatures import bounded, public_key
 from inventory_toolchain import pinned
@@ -174,6 +174,7 @@ def publish(a):
         if tmp is not None and tmp.exists():tmp.unlink()
     return 0 if all(v["state"]=="observed" for k,v in o["sections"].items() if k!="goreecloud_containers") else 3
 def aggregate(a):
+    expected_mount(a.fstype,a.mount_uuid)
     from inventory_policy_binding import resolve
     bindings,policy=resolve(a,{"home-server":(a.home_key,a.home_pin),"vps-ecosystem":(a.vps_key,a.vps_pin)})
     pw=pinned(a.passwordless,a.passwordless_sha);rows=[];marks={}

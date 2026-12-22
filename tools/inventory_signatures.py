@@ -10,7 +10,7 @@ import stat
 import subprocess
 import tempfile
 import fcntl
-from inventory_exchange import private_dir, read, validate, mounted, now, add_mount_arguments, refusal
+from inventory_exchange import private_dir, read, validate, mounted, now, add_mount_arguments, expected_mount, refusal
 from inventory_toolchain import pinned, read_aggregate
 from inventory_journal import write, load
 
@@ -117,6 +117,7 @@ def classify(obj,expected,prior,at):
     return "signature_matched"
 
 def verify(a):
+    expected_mount(a.fstype,a.mount_uuid)
     from inventory_policy_binding import resolve
     bindings,policy=resolve(a,{"home-server":(a.home_key,a.home_pin),"vps-ecosystem":(a.vps_key,a.vps_pin)})
     binary=pinned(a.passwordless,a.passwordless_sha)

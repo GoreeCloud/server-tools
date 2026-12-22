@@ -70,18 +70,22 @@ def read(path, slot, shared=False):
 class MountMismatch(ValueError):
     """Observed filesystem is not the explicitly expected mount."""
 
-def mounted(mount, directory, fstype, uuid=None):
-    """Return the private directory only when it sits on the expected mount.
-
-    ext4 is also the usual root and general-purpose disk type, so its type and
-    mount point alone do not identify a drive: an enrolled UUID is mandatory.
-    """
+def expected_mount(fstype, uuid=None):
+    """Refuse an incomplete expectation before any host is evaluated."""
     if fstype not in FSTYPES:
         raise ValueError("unsupported filesystem type")
     if uuid is not None and (fstype=="fuse.sshfs" or not UUID.fullmatch(uuid)):
         raise ValueError("invalid filesystem UUID")
     if fstype=="ext4" and uuid is None:
         raise ValueError("ext4 requires an enrolled filesystem UUID")
+
+def mounted(mount, directory, fstype, uuid=None):
+    """Return the private directory only when it sits on the expected mount.
+
+    ext4 is also the usual root and general-purpose disk type, so its type and
+    mount point alone do not identify a drive: an enrolled UUID is mandatory.
+    """
+    expected_mount(fstype,uuid)
     p=private_dir(directory)
     mount=Path(mount)
     if not mount.is_absolute() or mount.resolve()!=mount or not p.is_relative_to(mount):
@@ -149,6 +153,7 @@ def publish(source,mount,receipts,fstype,slot,uuid=None):
     return obj
 
 def aggregate(mount,home,vps,fstype,uuid=None):
+    expected_mount(fstype,uuid)
     rows=[]
     for slot,p in zip(SLOTS,(home,vps)):
         row={"slot":slot,"state":"unavailable","online_attested":False}

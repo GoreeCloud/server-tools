@@ -67,6 +67,11 @@ class MountIdentity(unittest.TestCase):
         with mock.patch.object(exchange.subprocess,"run",return_value=done):
             hosts=exchange.aggregate(self.mount,self.receipts,self.receipts,"ext4",ENROLLED)["hosts"]
         self.assertEqual([(h["state"],h["reason"]) for h in hosts],[("invalid","mount_identity_mismatch")]*2)
+    def test_incomplete_expectation_stops_every_reader(self):
+        with self.assertRaises(ValueError):exchange.aggregate(self.mount,self.receipts,self.receipts,"ext4")
+        for read in (inventory_signatures.verify,inventory_extended.aggregate):
+            with self.assertRaisesRegex(ValueError,"enrolled filesystem UUID"):
+                read(argparse.Namespace(fstype="ext4",mount_uuid=None))
     def test_coordinator_still_reads_a_mismatched_aggregate(self):
         self.rows=[self.row(uuid=OTHER)]
         done=subprocess.CompletedProcess([],0,json.dumps({"filesystems":self.rows}),"")
