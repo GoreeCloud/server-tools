@@ -182,3 +182,7 @@ Add separate rolling/short-window evidence patterns, worst-known severity and in
 ## ResourceIQ rolling-window profile
 
 Add separate 10/60/300-second pressure profiles with signed window differences and all eight elevation combinations; reject exact out-of-range short estimates even if rounded to 10000 bp.
+
+## StorageCore growth report development candidate
+
+Add read-only `storage growth`, which reports observed shared-storage change over the last interval, 24 hours and 7 days from an existing private history file.

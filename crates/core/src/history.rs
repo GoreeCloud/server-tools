@@ -1,5 +1,13 @@
 //! Bounded private historical snapshots, with unsigned per-record integrity.
+#[cfg(target_os = "linux")]
+mod storage_growth;
 pub mod storage_tiers;
+#[cfg(target_os = "linux")]
+pub use storage_growth::growth as storage_growth;
+#[cfg(not(target_os = "linux"))]
+pub fn storage_growth(_: &str) -> Result<String, &'static str> {
+    Err("unsupported_platform")
+}
 #[cfg(target_os = "linux")]
 mod linux {
     use crate::{admin, bounded_read, readiness::sha256, snapshot, tasks::PrivateDir};

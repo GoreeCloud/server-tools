@@ -55,6 +55,7 @@ jobs:
       - run: python3 -B tests/inventory_mount_identity.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
+      - run: python3 -B tests/storage_growth.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
       - run: python3 tests/endpoint.py target/debug/gc-server
       - run: python3 tests/security.py target/debug/gc-server
@@ -122,6 +123,7 @@ jobs:
       - run: python3 -B tests/inventory_mount_identity.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
+      - run: python3 -B tests/storage_growth.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
       - run: python3 tests/endpoint.py target/debug/gc-server
       - run: python3 tests/security.py target/debug/gc-server
