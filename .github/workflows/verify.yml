@@ -30,12 +30,29 @@ jobs:
       - run: python3 -B tools/license_notices.py check
       - run: python3 -B tests/release_notices.py
       - run: python3 -B tests/candidate_evidence.py
+      - run: python3 -B tests/build_signature.py
       - run: python3 -B tools/reproducible_build.py
       - run: cargo +1.85.0 fmt --all -- --check
       - run: cargo +1.85.0 clippy --workspace --all-targets --offline --locked -- -D warnings
       - run: cargo +1.85.0 test --workspace --offline --locked
       - run: cargo +1.85.0 build --workspace --offline --locked
       - run: python3 tests/smoke.py target/debug/gc-server
+      - run: python3 -B tests/server_inventory.py
+      - run: python3 -B tests/inventory_status.py
+      - run: python3 -B tests/inventory_exchange.py
+      - run: python3 -B tests/inventory_toolchain.py
+      - run: python3 -B tests/inventory_journal.py
+      - run: python3 -B tests/inventory_signatures.py
+      - run: python3 -B tests/inventory_admission.py
+      - run: python3 -B tests/inventory_health.py
+      - run: python3 -B tests/inventory_external_health.py
+      - run: python3 -B tests/inventory_delivery.py
+      - run: python3 -B tests/inventory_extended.py
+      - run: python3 -B tests/inventory_updates.py
+      - run: python3 -B tests/inventory_key_policy.py
+      - run: python3 -B tests/inventory_policy_binding.py
+      - run: python3 -B tests/inventory_policy_admission.py
+      - run: python3 -B tests/inventory_mount_identity.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server
@@ -79,6 +96,7 @@ jobs:
       - run: python3 -B tests/release_guard.py
       - run: python3 -B tests/release_notices.py
       - run: python3 -B tests/candidate_evidence.py
+      - run: python3 -B tests/build_signature.py
       - run: python3 -B tools/reproducible_build.py --target aarch64-unknown-linux-gnu
       - run: cargo +1.85.0 fmt --all -- --check
       - run: cargo +1.85.0 clippy --workspace --all-targets --offline --locked -- -D warnings
@@ -86,6 +104,22 @@ jobs:
       - run: cargo +1.85.0 build --workspace --offline --locked
       - run: python3 -B tests/arm64_runtime.py target/debug/gc-server target/debug/gc-serverd
       - run: python3 tests/smoke.py target/debug/gc-server
+      - run: python3 -B tests/server_inventory.py
+      - run: python3 -B tests/inventory_status.py
+      - run: python3 -B tests/inventory_exchange.py
+      - run: python3 -B tests/inventory_toolchain.py
+      - run: python3 -B tests/inventory_journal.py
+      - run: python3 -B tests/inventory_signatures.py
+      - run: python3 -B tests/inventory_admission.py
+      - run: python3 -B tests/inventory_health.py
+      - run: python3 -B tests/inventory_external_health.py
+      - run: python3 -B tests/inventory_delivery.py
+      - run: python3 -B tests/inventory_extended.py
+      - run: python3 -B tests/inventory_updates.py
+      - run: python3 -B tests/inventory_key_policy.py
+      - run: python3 -B tests/inventory_policy_binding.py
+      - run: python3 -B tests/inventory_policy_admission.py
+      - run: python3 -B tests/inventory_mount_identity.py
       - run: python3 tests/tasks.py target/debug/gc-server
       - run: python3 tests/history.py target/debug/gc-server
       - run: python3 tests/config.py target/debug/gc-server

@@ -13,3 +13,11 @@ Regenerate after reviewed dependency changes using inventory and sbom modes, rev
 ## Dual-target inventory schema 2
 
 All-lock edges are unchanged and are not target-specific edges. The inventory now lists both Linux targets, with separate per-package boolean membership for normal/build/dev and normal/build (release-tree) Cargo queries using Rust/Cargo 1.85.0. Both queries are independently resolved for each target, with subset checks and required workspace membership. The original AMD64 tree flag remains; the former single target field is replaced by targets and schema increments to 2. CycloneDX 1.6 custom properties mirror each of the four membership flags, not compiled-binary composition. Cargo tree normal/build membership is an estimate of the selected dependency tree, not a list of linked objects, and includes build-time packages. The full lockfile graph and archive hashes retain inactive targets. Both native CI jobs regenerate and compare the committed inventory and SBOM and run the graph fixtures; AMD64 also runs the existing independent structural schema validation. No dependency version changes or release authorization.
+
+## Pinned detached build evidence (development)
+
+Verify a separately retained exact manifest hash and exact bare Ed25519 public-key file hash, a detached SSHSIG in namespace goreecloud-server-tools-build-evidence-v1, and both local ELF binary hashes using the existing manifest and binary checks:
+
+    python3 -B tools/verify_build_signature.py MANIFEST SIGNATURE PUBLIC_KEY MANIFEST_SHA256 KEY_SHA256 ABSOLUTE_BINARY_DIR
+
+The caller must independently retain both pins; do not derive them solely from untrusted supplied files. Public key is exactly one bare Ed25519 line (no options/comments), LF terminated. Verifies exact raw manifest bytes, not a rewritten JSON object. Existing manifest flags remain unsigned-build observations; the separate verifier reports signature and byte matching, not builder identity, independent reproduction, freshness, Identity enrollment, release authorization or production admission. Signing remains external and separately authorized. Trusted quiescent input directories required; bounded file reads and repeated observations are not atomic. Tests use ephemeral software keys and synthetic ELF headers only; no real key enrollment or artifact execution.
