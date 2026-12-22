@@ -343,8 +343,10 @@ class EndToEnd(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         window = json.loads(r.stdout)["windows"][0]
         self.assertEqual(window["status"], "compared")
+        # The first run's own status file is measured by the second run.
         self.assertEqual([(t["host"], t["tier"], t["files_change"], t["logical_bytes_change"]) for t in window["changed_tiers"]
-                          if t["files_change"]], [("host-one", "Archives", 1, 9000)])
+                          if t["files_change"]],
+                         [("host-one", "Archives", 1, 9000), ("host-two", "Receipts", 1, st.STATUS_SIZE)])
 
 
 class CommandLine(Base):
