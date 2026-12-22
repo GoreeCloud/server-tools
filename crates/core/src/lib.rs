@@ -404,6 +404,10 @@ pub const CAPABILITIES: &[Capability] = &[
         command: "service inspect",
     },
     Capability {
+        id: "server.storage.growth",
+        command: "storage growth",
+    },
+    Capability {
         id: "server.health.check",
         command: "health check",
     },

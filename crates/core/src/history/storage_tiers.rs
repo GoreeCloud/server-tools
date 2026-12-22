@@ -160,33 +160,66 @@ impl Series {
     /// Compares only consecutive admitted observations. No forecast, quota,
     /// immutable audit or permission to move or dispose of source data.
     pub fn trend(&self) -> Trend {
-        let len = self.samples.len();
-        if len < 2 {
-            return Trend::Insufficient;
+        match self.samples.len() {
+            0 | 1 => Trend::Insufficient,
+            len => self.span(len - 2),
         }
-        let a = &self.samples[len - 2];
-        let b = &self.samples[len - 1];
+    }
+
+    /// Compares the latest observation with one at least `seconds` older.
+    /// Every sample between them must be comparable, so a gap, unknown sample
+    /// or capacity change anywhere in the window withholds the result.
+    pub fn window(&self, seconds: u64) -> Trend {
+        let start = self.samples.back().and_then(|last| {
+            let limit = last.at.checked_sub(seconds.max(1))?;
+            self.samples.iter().rposition(|s| s.at <= limit)
+        });
+        start.map_or(Trend::Insufficient, |start| self.span(start))
+    }
+
+    fn span(&self, start: usize) -> Trend {
+        let steps = self
+            .samples
+            .range(start..)
+            .zip(self.samples.range(start + 1..));
+        for (a, b) in steps {
+            let (
+                State::Observed {
+                    total_bytes: before,
+                    ..
+                },
+                State::Observed {
+                    total_bytes: after, ..
+                },
+            ) = (&a.state, &b.state)
+            else {
+                return Trend::UnknownGap;
+            };
+            if before != after {
+                return Trend::CapacityChanged;
+            }
+            if b.at - a.at > MAX_GAP_SECONDS {
+                return Trend::ExcessiveGap;
+            }
+        }
+        let (Some(a), Some(b)) = (self.samples.get(start), self.samples.back()) else {
+            return Trend::Insufficient;
+        };
         let (
             State::Observed {
-                total_bytes: a_total,
                 available_bytes: a_free,
                 tiers: a_tiers,
+                ..
             },
             State::Observed {
-                total_bytes: b_total,
                 available_bytes: b_free,
                 tiers: b_tiers,
+                ..
             },
         ) = (&a.state, &b.state)
         else {
             return Trend::UnknownGap;
         };
-        if a_total != b_total {
-            return Trend::CapacityChanged;
-        }
-        if b.at - a.at > MAX_GAP_SECONDS {
-            return Trend::ExcessiveGap;
-        }
         let delta = |x: u64, y: u64| i128::from(y) - i128::from(x);
         Trend::Compared {
             from: a.at,
@@ -356,5 +389,29 @@ mod tests {
         assert_eq!(h.trend(), Trend::UnknownGap);
         h.append(sample(1805, 0, 90)).unwrap();
         assert_eq!(h.trend(), Trend::UnknownGap);
+    }
+
+    #[test]
+    fn window_needs_full_continuous_coverage() {
+        let mut h = series();
+        assert_eq!(h.window(60), Trend::Insufficient);
+        for (at, bytes) in [(1000, 1), (2000, 5), (3000, 2), (4000, 9)] {
+            h.append(sample(at, bytes, 90)).unwrap();
+        }
+        let from = |t| match t {
+            Trend::Compared { from, tiers, .. } => Some((from, tiers[0].allocated_bytes)),
+            _ => None,
+        };
+        assert_eq!(from(h.window(0)), Some((3000, 7)));
+        assert_eq!(from(h.window(1000)), Some((3000, 7)));
+        assert_eq!(from(h.window(1001)), Some((2000, 4)));
+        assert_eq!(from(h.window(3000)), Some((1000, 8)));
+        assert_eq!(h.window(3001), Trend::Insufficient);
+        assert_eq!(h.window(u64::MAX), Trend::Insufficient);
+        h.append(sample(5801, 9, 90)).unwrap();
+        assert_eq!(h.window(3000), Trend::ExcessiveGap);
+        h.append(sample(6000, 10, 90)).unwrap();
+        assert_eq!(from(h.window(100)), Some((5801, 1)));
+        assert_eq!(h.window(3000), Trend::ExcessiveGap);
     }
 }
