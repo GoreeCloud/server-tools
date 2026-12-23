@@ -190,3 +190,7 @@ Add read-only `storage growth`, which reports observed shared-storage change ove
 ## StorageCore tier collector development candidate
 
 Add a configuration-driven collector for enrolled shared-storage folders, with verified drive identity, bounded private history and an optional signed status.
+
+## Attention and restart checks development candidate
+
+Add read-only `attention`, `service failures`, `service timers` and `host restart-check`, which name what needs action on one server.

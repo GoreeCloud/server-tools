@@ -86,3 +86,5 @@ Pulse aggregate visible process memory and comparable interval CPU tick evidence
 StorageCore anonymous ranked disk performance, completion-time and queue-depth estimates.
 
 Pulse and ResourceIQ: native CPU, memory and I/O pressure interval observations.
+
+Development candidate: InfraSense attention list, ServiceFlow failed-unit and timer reports, and UpdateFlow restart evidence. Read-only fixed rules; no automatic action or health claim. See ATTENTION.md.

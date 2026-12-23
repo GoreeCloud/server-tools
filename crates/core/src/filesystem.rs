@@ -43,16 +43,23 @@ impl Capacity {
         )
     }
 }
-pub fn inspect() -> Option<String> {
+fn root() -> Option<Capacity> {
     #[cfg(target_os = "linux")]
     {
         let s = rustix::fs::statvfs("/").ok()?;
-        Some(capacity(s.f_frsize, s.f_blocks, s.f_bfree, s.f_bavail)?.json())
+        capacity(s.f_frsize, s.f_blocks, s.f_bfree, s.f_bavail)
     }
     #[cfg(not(target_os = "linux"))]
     {
         None
     }
+}
+pub fn inspect() -> Option<String> {
+    Some(root()?.json())
+}
+/// Use percent and available bytes of the root filesystem.
+pub(crate) fn root_use() -> Option<(u64, u64)> {
+    root().map(|c| (c.percent, c.available))
 }
 #[cfg(test)]
 mod tests {
