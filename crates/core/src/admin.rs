@@ -51,26 +51,97 @@ impl Adapter {
         }
     }
 }
+
+/// The service managers a local user can query without extra rights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Manager {
+    System,
+    User,
+}
+impl Manager {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::User => "user",
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) enum Query {
+    Summary,
+    Failed,
+    Timers,
+    Services,
+}
+/// Fixed read-only `systemctl show` queries. Times are printed in UTC.
+pub(crate) fn manager_query(manager: Manager, query: Query) -> Option<String> {
+    let scope = match manager {
+        Manager::System => "--system",
+        Manager::User => "--user",
+    };
+    // `--all` matters: without it, idle units are silently left out.
+    let args: &[&str] = match query {
+        Query::Summary => &["--property=NFailedUnits"],
+        Query::Failed => &[
+            "--state=failed",
+            "--property=Id,ActiveState,Result,ExecMainStatus,StateChangeTimestamp",
+            "*",
+        ],
+        Query::Timers => &[
+            "--all",
+            "--property=Id,ActiveState,SubState,Unit,LastTriggerUSec,NextElapseUSecRealtime,NextElapseUSecMonotonic",
+            "*.timer",
+        ],
+        Query::Services => &["--all", "--property=Id,ActiveState,Result", "*.service"],
+    };
+    let mut all = vec![scope, "--no-pager", "show"];
+    all.extend(args);
+    capture(
+        "/usr/bin/systemctl",
+        &all,
+        user_runtime(manager)?.as_deref(),
+    )
+}
+/// The user manager listens in a per-user runtime folder; the system manager does not.
+fn user_runtime(manager: Manager) -> Option<Option<String>> {
+    match manager {
+        Manager::System => Some(None),
+        #[cfg(target_os = "linux")]
+        Manager::User => Some(Some(format!(
+            "/run/user/{}",
+            rustix::process::getuid().as_raw()
+        ))),
+        #[cfg(not(target_os = "linux"))]
+        Manager::User => None,
+    }
+}
 pub(crate) fn fixed_command(adapter: Adapter) -> Option<String> {
     let (program, args) = adapter.invocation();
+    capture(program, args, None)
+}
+fn capture(program: &str, args: &[&str], user_runtime: Option<&str>) -> Option<String> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    // Closed adapter enum prevents arbitrary commands and arguments. No shell,
-    // inherited environment, input, or stderr is exposed.
-    let mut child = Command::new("/usr/bin/timeout")
+    // Closed adapter and query enums prevent arbitrary commands and arguments. No
+    // shell, inherited environment, input, or stderr is exposed.
+    let mut command = Command::new("/usr/bin/timeout");
+    command
         .args(["--kill-after=1s", "3s", program])
         .args(args)
         .env_clear()
         .env("LC_ALL", "C")
+        .env("TZ", "UTC")
         .env("PATH", "/usr/bin:/bin")
         .env("SYSTEMD_COLORS", "0")
         .env("SYSTEMD_PAGER", "cat")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
+        .stdout(Stdio::piped());
+    if let Some(folder) = user_runtime {
+        command.env("XDG_RUNTIME_DIR", folder);
+    }
+    let mut child = command.spawn().ok()?;
     let result = child.stdout.take().and_then(|pipe| bounded_read(pipe).ok());
     // Keep the timeout wrapper alive to terminate its process group on overflow.
     let status = child.wait().ok()?;

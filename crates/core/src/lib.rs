@@ -2,6 +2,7 @@
 use std::io::{self, Read};
 pub mod admin;
 pub mod agent;
+pub mod attention;
 pub mod config;
 pub mod containers;
 pub mod cross;
@@ -16,10 +17,12 @@ pub mod native;
 pub mod process_inventory;
 pub mod readiness;
 pub mod repair;
+pub mod restart;
 pub mod sampling;
 pub mod security;
 pub mod service_cgroups;
 pub mod tasks;
+pub mod units;
 pub mod updates;
 
 pub const SCHEMA: u32 = 1;
@@ -135,6 +138,22 @@ pub struct Capability {
 }
 
 pub const CAPABILITIES: &[Capability] = &[
+    Capability {
+        id: "server.attention",
+        command: "attention",
+    },
+    Capability {
+        id: "server.service.failures",
+        command: "service failures",
+    },
+    Capability {
+        id: "server.service.timers",
+        command: "service timers",
+    },
+    Capability {
+        id: "server.host.restart-check",
+        command: "host restart-check",
+    },
     Capability {
         id: "server.resource.pressure",
         command: "resource pressure",
