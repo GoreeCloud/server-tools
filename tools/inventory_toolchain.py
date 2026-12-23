@@ -13,6 +13,10 @@ from inventory_exchange import private_dir, validate, replace
 from inventory_admission import evaluate, add_policy_arguments, expected_policy
 
 MAX_AGE = 1800
+# Headless caps its isolated unit at 45 seconds. A busy host often needs more
+# than 20, and the caller must outlast the worker and its five-second grace.
+BROWSER_SECONDS = 40
+BROWSER_CALL_SECONDS = 50
 HEX = re.compile(r"[0-9a-f]{64}")
 
 def read_aggregate(path, now):
@@ -92,7 +96,7 @@ def ucli_probe(binary, read=run):
 
 def headless_probe(binary,digest,cwd,read=run):
     p=pinned(binary,digest)
-    result=read(p,("fixture","--isolated","--timeout","20s"),cwd=cwd,timeout=35)
+    result=read(p,("fixture","--isolated","--timeout",f"{BROWSER_SECONDS}s"),cwd=cwd,timeout=BROWSER_CALL_SECONDS)
     iso=result.get("isolation",{})
     if (result.get("scope")!="fixed-fixture-only" or result.get("engine")!="chromium"
         or result.get("state")!="verified" or result.get("before")!="ready"

@@ -79,3 +79,7 @@ Test: `python3 -B tests/inventory_mount_identity.py` (synthetic; included in bot
 ### Constant-size health heartbeat
 
 The heartbeat file is padded with spaces to exactly 1024 bytes. A storage gateway can cache a file's size for several minutes. `healthy` and `fault` differ in length, so each status change also changed the size, and the next remote read failed. The monitor then reported `unverified` and lost its recovery progress. The padding is outside the signed payload, existing readers accept it, and older unpadded files stay readable. Update only the publisher; the monitor needs no change.
+
+### Browser probe deadline
+
+The isolated Headless probe may run for 40 seconds, and the coordinator waits up to 50. The earlier 20-second limit caused false `headless_unavailable` faults on a busy host. Give the coordinator service at least 65 seconds to start. A missing, failing or non-isolated browser is still reported as unavailable.

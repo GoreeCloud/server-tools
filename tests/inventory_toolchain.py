@@ -20,6 +20,18 @@ class Toolchain(unittest.TestCase):
                 return {"schema":1,"scope":"fixed_path_metadata_only","usable_or_trusted":False}
             self.assertFalse(passwordless_probe(p,sha,read)["access_authorized"])
             self.assertEqual(probe("passwordless",lambda:passwordless_probe(p,"0"*64,read))["state"],"unavailable_or_invalid")
+    def test_browser_deadlines_are_ordered(self):
+        seen={}
+        def read(binary,args,cwd=None,timeout=None):
+            seen.update(args=args,timeout=timeout);raise ValueError("stop")
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t)/"tool";p.write_bytes(b"fixture");p.chmod(0o700)
+            with self.assertRaises(ValueError):
+                headless_probe(str(p),hashlib.sha256(b"fixture").hexdigest(),t,read)
+        worker=int(seen["args"][seen["args"].index("--timeout")+1].removesuffix("s"))
+        self.assertIn("--isolated",seen["args"])
+        self.assertLess(worker,45)
+        self.assertGreaterEqual(seen["timeout"],worker+5)
     def test_headless_refuses_nonisolated(self):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t)/"bin";p.write_bytes(b"fixture");p.chmod(0o500)
