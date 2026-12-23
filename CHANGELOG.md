@@ -186,3 +186,7 @@ Add separate 10/60/300-second pressure profiles with signed window differences a
 ## StorageCore growth report development candidate
 
 Add read-only `storage growth`, which reports observed shared-storage change over the last interval, 24 hours and 7 days from an existing private history file.
+
+## StorageCore tier collector development candidate
+
+Add a configuration-driven collector for enrolled shared-storage folders, with verified drive identity, bounded private history and an optional signed status.
