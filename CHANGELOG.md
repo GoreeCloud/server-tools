@@ -194,3 +194,7 @@ Add a configuration-driven collector for enrolled shared-storage folders, with v
 ## Attention and restart checks development candidate
 
 Add read-only `attention`, `service failures`, `service timers` and `host restart-check`, which name what needs action on one server.
+
+## Automatic cleanup development candidate
+
+Add `tools/gc_reclaim.py`: checks storage and memory on a timer and removes only rebuildable files, with isolated tests and an installer for new servers.
