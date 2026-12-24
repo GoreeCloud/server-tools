@@ -11,7 +11,7 @@ It never touches volumes, databases, backups, named images, containers, source, 
 """
 import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, socket, stat, subprocess, sys, time
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -440,6 +440,7 @@ def auto():
     st = load(); now = time.time(); host = socket.gethostname()
     pct, free = disk()
     kind = due(st, pct, now, time.localtime().tm_hour)
+    st["band"] = band(pct, st.get("band", "normal"))
     if kind:
         res = storage(True, kind == "pressure")
         after = disk(); line = record(kind, (pct, free), after, res)
@@ -448,12 +449,11 @@ def auto():
             st["pressure"] = now; st["futile"] = st.get("futile", 0) + 1 if line["freed"] < 200_000_000 else 0
         print(f"{kind}: {pct}% to {after[0]}%, freed {gb(line['freed'])}")
         pct = after[0]; free = after[1]
-        b = band(pct)
+        b = st["band"] = band(pct, st["band"])  # the margin also counts right after a cleanup
         if kind == "pressure" and b != "normal":
             st["alert"] = notify(f"{host}: drive still {pct}% full after cleanup",
                                  f"Freed {gb(line['freed'])}. {gb(free)} is left. What remains needs a decision. See: gc-reclaim status",
                                  "warning" if b == "warning" else "critical", 1440 if b == "warning" else 240)
-    st["band"] = band(pct, st.get("band", "normal")) if not kind else band(pct)
     if not kind and st["band"] in ("critical", "emergency"):
         st["alert"] = notify(f"{host}: drive {pct}% full", f"{gb(free)} is left. Automatic cleanup is active.", "critical", 240)
     m = memory()

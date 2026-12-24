@@ -199,6 +199,13 @@ class Auto(Base):
         self.m.auto(); st = self.m.load(); self.assertEqual((sent[0][2], st["futile"], st["failed_steps"], st["band"]), ("critical", 1, ["x"], "critical"))
         self.assertEqual(stat.S_IMODE(os.stat(self.h + "/.local/state/gc-reclaim").st_mode), 0o700)
 
+    def test_margin_after_cleanup(self):
+        self.m.storage = lambda a, s: {}; self.m.memory = lambda: {"available_pct": 50, "swap_pct": 0, "stall_pct": 0}
+        for after, band, alerts in ((79, "warning", 1), (78, "warning", 1), (77, "normal", 0)):
+            sent = []; use = iter([(80, 10), (after, 10**10)]); self.m.notify = lambda *a: sent.append(a) or "sent"; self.m.disk = lambda p=None: next(use)
+            self.m.save({"daily": time.time()}); self.m.auto()
+            self.assertEqual((self.m.load()["band"], len(sent)), (band, alerts), after)
+
     def test_quiet_when_healthy(self):
         self.m.notify = lambda *a: self.fail("alert"); self.m.disk = lambda p=None: (60, 10); self.m.storage = lambda a, s: self.fail("cleanup")
         self.m.memory = lambda: {"available_pct": 50, "swap_pct": 0, "stall_pct": 0}; self.m.save({"daily": time.time()}); self.m.auto()
