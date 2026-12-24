@@ -9,6 +9,7 @@ D = pathlib.Path(__file__).with_name("engine.json"); d = json.loads(D.read_text(
 with open(str(D) + ".log", "a") as f: f.write(" ".join(a) + "\\n")
 if d.get("down"): sys.exit(1)
 if a[:2] == ["ps", "-aq"]: print("\\n".join(c["Id"] for c in d["containers"]))
+elif a[:3] == ["ps", "-a", "--external"]: print("\\n".join(d.get("external", [])))
 elif a[0] == "inspect": print(json.dumps([c for c in d["containers"] if c["Id"] in a[1:]]))
 elif a[:2] == ["image", "ls"]: print("\\n".join(i["Id"] for i in d["images"] if not i["RepoTags"]))
 elif a[:2] == ["image", "inspect"]: print(json.dumps([i for i in d["images"] if i["Id"] == a[2]]))
@@ -34,10 +35,10 @@ class Base(unittest.TestCase):
         self.m.H = self.h; self.m.ENGINES = (); self.m.running = lambda p: False
         self.path = os.environ["PATH"]; self.addCleanup(lambda: os.environ.__setitem__("PATH", self.path))
 
-    def engine(self, **d):
-        b = pathlib.Path(self.tmp.name, "bin"); b.mkdir(exist_ok=True); f = b / "docker"; f.write_text(STUB); f.chmod(0o755)
+    def engine(self, name="docker", **d):
+        b = pathlib.Path(self.tmp.name, "bin"); b.mkdir(exist_ok=True); f = b / name; f.write_text(STUB); f.chmod(0o755)
         self.db = b / "engine.json"; self.db.write_text(json.dumps({"containers": [], "images": [], **d}))
-        os.environ["PATH"] = f"{b}:{self.path}"; self.m.ENGINES = ("docker",)
+        os.environ["PATH"] = f"{b}:{self.path}"; self.m.ENGINES = (name,)
 
     def repo(self, name, folder="target", files=("out.o",), ignore=True, old=True):
         r = f"{self.h}/{name}"; os.makedirs(f"{r}/{folder}"); g = lambda *a: subprocess.run(["git", "-C", r, *a], check=True, capture_output=True)
@@ -127,6 +128,12 @@ class Containers(Base):
         r = self.m.step_images("docker", True, 86400); self.assertEqual(r["count"], 1, r)
         self.assertEqual([i["Id"][7] for i in json.loads(self.db.read_text())["images"]], list("bcdef1"))
         self.assertNotRegex(open(str(self.db) + ".log").read(), r"-f\b|--force|image prune|system prune|volume")
+
+    def test_podman_unfinished_build(self):
+        self.engine("podman", images=[image("a"), image("b")], external=["a" * 64])
+        self.assertEqual(self.m.step_images("podman", False, 86400)["count"], 1)
+        self.assertEqual(self.m.step_images("podman", True, 86400)["count"], 1)
+        self.assertEqual([i["Id"][7] for i in json.loads(self.db.read_text())["images"]], ["a"])
 
     def test_unknown_date_and_down(self):
         i = image("a"); i["Created"] = "?"; self.engine(images=[i]); self.assertEqual(self.m.step_images("docker", True, 86400)["count"], 0)

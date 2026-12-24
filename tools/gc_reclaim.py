@@ -11,7 +11,7 @@ It never touches volumes, databases, backups, named images, containers, source, 
 """
 import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, socket, stat, subprocess, sys, time
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -190,15 +190,20 @@ def spare_image(i, busy, age):
     try: old = time.time() - created(i.get("Created")) >= age
     except ValueError: return False
     labels = (i.get("Config") or {}).get("Labels") or {}
-    return old and not i.get("RepoTags") and not i.get("RepoDigests") and "gc.keep" not in labels and i["Id"].removeprefix("sha256:") not in busy
+    return old and not i.get("RepoTags") and not i.get("RepoDigests") and "gc.keep" not in labels and not any(i["Id"].removeprefix("sha256:").startswith(b) for b in busy)
 
 
 def images_in_use(e):
+    busy = set()
+    if e == "podman":  # unfinished builds are containers that only this list shows
+        rc, out, _ = sh(e, "ps", "-a", "--external", "--no-trunc", "--format", "{{.ImageID}}")
+        if rc: return None
+        busy = {x.removeprefix("sha256:") for x in out.split()}
     rc, ids, _ = sh(e, "ps", "-aq", "--no-trunc")
     if rc: return None
-    if not ids.split(): return set()
+    if not ids.split(): return busy
     rc, out, _ = sh(e, "inspect", *ids.split())
-    return {c["Image"].removeprefix("sha256:") for c in json.loads(out)} if not rc else None
+    return busy | {c["Image"].removeprefix("sha256:") for c in json.loads(out)} if not rc else None
 
 
 def step_images(e, apply, age):
