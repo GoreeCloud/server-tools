@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         os.environ["PATH"] = f"{b}:{self.path}"; self.m.ENGINES = (name,)
 
     def repo(self, name, folder="target", files=("out.o",), ignore=True, old=True):
-        r = f"{self.h}/{name}"; os.makedirs(f"{r}/{folder}"); g = lambda *a: subprocess.run(["git", "-C", r, *a], check=True, capture_output=True)
+        r = f"{self.h}/{name}"; os.makedirs(f"{r}/{folder}"); g = lambda *a: subprocess.run(["git", "-C", r, "-c", "maintenance.auto=false", "-c", "gc.auto=0", *a], check=True, capture_output=True)
         g("init", "-q"); pathlib.Path(r, ".gitignore").write_text(folder + "/\n" if ignore else "x\n"); pathlib.Path(r, "main.c").write_text("int x;")
         for f in files: pathlib.Path(r, folder, f).write_text("x" * 5000)
         g("add", ".gitignore", "main.c"); g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "t")
@@ -92,7 +92,7 @@ class Folders(Base):
         self.assertFalse(os.path.exists(a + "/target")); self.assertTrue(os.path.exists(a + "/main.c"))
         for n in ("busy-lately", "tracked-name", "package", "keys", "env", "marked", "loose"): self.assertTrue(os.path.isdir(f"{self.h}/{n}/target"), n)
         self.assertEqual(self.m.step_folders(True)["count"], 0)
-        self.assertIn(a + "/target", open(self.h + "/.local/state/gc-reclaim/removed.tsv").read())
+        self.assertIn(a + "/target", pathlib.Path(self.h, ".local/state/gc-reclaim/removed.tsv").read_text())
 
     def test_uncommitted_source_survives(self):
         a = self.repo("work"); pathlib.Path(a, "new.c").write_text("only copy"); self.age(a)
@@ -127,7 +127,7 @@ class Containers(Base):
         self.assertEqual(self.m.step_images("docker", False, 86400)["count"], 2)
         r = self.m.step_images("docker", True, 86400); self.assertEqual(r["count"], 1, r)
         self.assertEqual([i["Id"][7] for i in json.loads(self.db.read_text())["images"]], list("bcdef1"))
-        self.assertNotRegex(open(str(self.db) + ".log").read(), r"-f\b|--force|image prune|system prune|volume")
+        self.assertNotRegex(pathlib.Path(str(self.db) + ".log").read_text(), r"-f\b|--force|image prune|system prune|volume")
 
     def test_podman_unfinished_build(self):
         self.engine("podman", images=[image("a"), image("b")], external=["a" * 64])
@@ -141,7 +141,7 @@ class Containers(Base):
 
     def test_cache(self):
         self.engine(); self.assertEqual(self.m.step_cache(True, 86400, False)["bytes"], 1_500_000_000)
-        log = open(str(self.db) + ".log").read(); self.assertIn("until=24h", log); self.assertNotIn(" -a", log)
+        log = pathlib.Path(str(self.db) + ".log").read_text(); self.assertIn("until=24h", log); self.assertNotIn(" -a", log)
         self.m.running = lambda p: True; self.assertIn("skipped", self.m.step_cache(True, 86400, True)["note"])
 
 
