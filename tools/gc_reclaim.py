@@ -11,7 +11,7 @@ It never touches volumes, databases, backups, named images, containers, source, 
 """
 import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, socket, stat, subprocess, sys, time
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -392,7 +392,7 @@ def gb(n): return f"{n / 1e9:.2f} GB"
 def notify(title, body, level, repeat):
     tool = H + "/.local/bin/gc-notify"
     if not os.path.exists(tool): return "no alert tool"
-    rc, _, _ = sh("/usr/bin/python3", "-I", "-B", tool, "send", "--topic", "servers/storage", "--title", title, "--body", body, "--level", level, "--repeat-after", str(repeat), timeout=180)
+    rc, _, _ = sh("/usr/bin/python3", "-I", "-B", tool, "send", "--topic", "servers/failures", "--title", title, "--body", body, "--level", level, "--repeat-after", str(repeat), timeout=180)
     return {0: "sent", 75: "waiting to be sent"}.get(rc, "failed")
 
 
