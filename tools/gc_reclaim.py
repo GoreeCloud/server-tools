@@ -9,9 +9,9 @@ What it may remove, always checked again right before removal:
 What it may stop, only while memory is short: build daemons of this account with no client, no work and no CPU use.
 It never touches volumes, databases, backups, named images, containers, source, keys, finished packages or other drives.
 """
-import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, socket, stat, subprocess, sys, time
+import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -390,6 +390,7 @@ def gb(n): return f"{n / 1e9:.2f} GB"
 
 
 def notify(title, body, level, repeat):
+    """Notify shows which server sent an alert, so the title does not repeat it."""
     tool = H + "/.local/bin/gc-notify"
     if not os.path.exists(tool): return "no alert tool"
     rc, _, _ = sh("/usr/bin/python3", "-I", "-B", tool, "send", "--topic", "servers/failures", "--title", title, "--body", body, "--level", level, "--repeat-after", str(repeat), timeout=180)
@@ -437,7 +438,7 @@ def due(st, pct, now, hour):
 
 
 def auto():
-    st = load(); now = time.time(); host = socket.gethostname()
+    st = load(); now = time.time()
     pct, free = disk()
     kind = due(st, pct, now, time.localtime().tm_hour)
     st["band"] = band(pct, st.get("band", "normal"))
@@ -451,17 +452,17 @@ def auto():
         pct = after[0]; free = after[1]
         b = st["band"] = band(pct, st["band"])  # the margin also counts right after a cleanup
         if kind == "pressure" and b != "normal":
-            st["alert"] = notify(f"{host}: drive still {pct}% full after cleanup",
+            st["alert"] = notify(f"Drive still {pct}% full after cleanup",
                                  f"Freed {gb(line['freed'])}. {gb(free)} is left. What remains needs a decision. See: gc-reclaim status",
                                  "warning" if b == "warning" else "critical", 1440 if b == "warning" else 240)
     if not kind and st["band"] in ("critical", "emergency"):
-        st["alert"] = notify(f"{host}: drive {pct}% full", f"{gb(free)} is left. Automatic cleanup is active.", "critical", 240)
+        st["alert"] = notify(f"Drive {pct}% full", f"{gb(free)} is left. Automatic cleanup is active.", "critical", 240)
     m = memory()
     if memory_short(m):
         r = step_memory(True, st); st["short"] = st.get("short", 0) + 1
         if r["count"]: record("memory", (pct, free), (pct, free), {"idle build daemons": r}); print("memory: stopped", r["count"], "idle build daemons")
         elif st["short"] == 3 or st["short"] > 3 and st["short"] % 24 == 0:
-            st["alert"] = notify(f"{host}: memory is short", f"{m['available_pct']}% free, swap {m['swap_pct']}% used. Largest: {biggest()}. Nothing else is safe to stop automatically.", "warning", 240)
+            st["alert"] = notify("Memory is short", f"{m['available_pct']}% free, swap {m['swap_pct']}% used. Largest: {biggest()}. Nothing else is safe to stop automatically.", "warning", 240)
     else:
         st["short"] = 0; st.pop("daemons", None)
     st["checked"] = now; save(st)

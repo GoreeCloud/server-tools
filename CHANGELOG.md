@@ -197,4 +197,4 @@ Add read-only `attention`, `service failures`, `service timers` and `host restar
 
 ## Automatic cleanup development candidate
 
-Add `tools/gc_reclaim.py`: checks storage and memory on a timer and removes only rebuildable files, with isolated tests and an installer for new servers.
+Add `tools/gc_reclaim.py`: checks storage and memory on a timer and removes only rebuildable files, with isolated tests and an installer for new servers. Since 0.1.4, alert titles no longer repeat the name of the server, because Notify already shows it.

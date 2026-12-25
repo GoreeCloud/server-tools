@@ -206,6 +206,15 @@ class Auto(Base):
             self.m.save({"daily": time.time()}); self.m.auto()
             self.assertEqual((self.m.load()["band"], len(sent)), (band, alerts), after)
 
+    def test_titles_leave_out_the_server(self):
+        sent = []; self.m.notify = lambda *a: sent.append(a[0]) or "sent"; self.m.disk = lambda p=None: (91, 10**10)
+        self.m.storage = lambda a, s: {}; self.m.step_memory = lambda a, s: {"count": 0}; self.m.biggest = lambda: "x 1 GB"
+        fine = {"available_pct": 50, "swap_pct": 0, "stall_pct": 0}; self.m.memory = lambda: fine
+        self.m.auto(); self.m.auto()
+        self.m.disk = lambda p=None: (60, 10**10); self.m.memory_short = lambda m: True
+        self.m.save({"daily": time.time(), "short": 2}); self.m.auto()
+        self.assertEqual(sent, ["Drive still 91% full after cleanup", "Drive 91% full", "Memory is short"])
+
     def test_quiet_when_healthy(self):
         self.m.notify = lambda *a: self.fail("alert"); self.m.disk = lambda p=None: (60, 10); self.m.storage = lambda a, s: self.fail("cleanup")
         self.m.memory = lambda: {"available_pct": 50, "swap_pct": 0, "stall_pct": 0}; self.m.save({"daily": time.time()}); self.m.auto()
