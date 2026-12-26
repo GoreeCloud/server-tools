@@ -6,18 +6,20 @@ What it may remove, always checked again right before removal:
   * unused Docker build cache past an age limit
   * container images with no name, no digest and no container
   * build folders that Git ignores, inside Git work folders idle for 7 or more days
+  * from 90 percent use on: Cargo build folders that a newer one beside them has replaced, unused for 1 day
 What it may stop, only while memory is short: build daemons of this account with no client, no work and no CPU use.
 It never touches volumes, databases, backups, named images, containers, source, keys, finished packages or other drives.
 """
-import argparse, contextlib, datetime, fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time
+import argparse, contextlib, datetime, fcntl, glob, json, os, re, shutil, signal, stat, subprocess, sys, time
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
 NAMES = {"node_modules", ".gradle", ".dart_tool", ".cxx", "build", "target", ".next", "cargo-target", ".cargo-target", "gradle-home", ".gradle-home"}
 KEEP_UNDER = ("/.local/share/", "/.local/opt/", "/.local/bin/", "/.npm/", "/.codex/", "/.config/", "/.ssh/", "/.gnupg/", "/Android/", "/.android/", "/.gradle/", "/.mozbuild/", "/Qt/", "/snap/", "/.cargo/", "/.rustup/", "/go/")
 KEEP_FILE = ".gc-keep"
+TAG = "CACHEDIR.TAG"
 SECRET = re.compile(r"\.(jks|keystore|p12|pfx|kdbx|luks|pem|key)$|^(gradle|local|key|keystore|signing)\.properties$|^id_(rsa|ed25519)$|^\.env")
 PACKAGE = re.compile(r"\.(apk|aab|deb|rpm|appimage|msi|msix|exe|dmg|flatpak|snap|whl|xpi|crx|ipa|zip|tgz|tar\.\w+)$", re.I)
 IDLE_DAYS = 7
@@ -260,40 +262,113 @@ def folder_reason(p, busy, boxes, seen):
     if used(root, busy | boxes) or any(root.startswith(b + "/") for b in boxes if b.startswith(H + "/")): return "work folder in use", 0
     now = time.time()
     if now - newest_source(root, seen) < IDLE_DAYS * DAY: return "work folder changed lately", 0
-    dev = os.lstat(H).st_dev; total = 0; new = 0; bad = None
-    for r, ds, fs in os.walk(p):
-        if os.lstat(r).st_dev != dev: return "another drive", 0
-        if ".git" in ds or ".git" in fs: bad = "holds a Git repository"
-        for f in fs:
-            s = os.lstat(os.path.join(r, f)); new = max(new, s.st_mtime)
-            if s.st_nlink == 1: total += s.st_blocks * 512
-            if "/node_modules" not in r + "/" or f.endswith((".jks", ".keystore")):
-                if SECRET.search(f): bad = bad or "may hold keys or settings"
-                elif PACKAGE.search(f): bad = bad or "holds a finished package"
+    bad, total, new, _ = contents(p)
+    if bad == "another drive": return bad, 0
     if now - new < IDLE_DAYS * DAY: return "changed lately", total
     return bad, total
 
 
-def find_folders():
+def contents(p):
+    """What a build folder holds: a reason to keep it, its size, its last write and its last write or read."""
+    dev = os.lstat(H).st_dev; total = 0; new = 0; touched = 0; bad = None
+    for r, ds, fs in os.walk(p):
+        if os.lstat(r).st_dev != dev: return "another drive", 0, 0, 0
+        if ".git" in ds or ".git" in fs: bad = "holds a Git repository"
+        for f in fs:
+            s = os.lstat(os.path.join(r, f)); new = max(new, s.st_mtime)
+            if f != TAG: touched = max(touched, s.st_mtime, s.st_atime)  # this tool reads the tag itself
+            if s.st_nlink == 1: total += s.st_blocks * 512
+            if "/node_modules" not in r + "/" or f.endswith((".jks", ".keystore")):
+                if SECRET.search(f): bad = bad or "may hold keys or settings"
+                elif PACKAGE.search(f): bad = bad or "holds a finished package"
+    return bad, total, new, touched
+
+
+def cargo_output(p):
+    """True for a folder that Cargo itself marked as its build output, under any name."""
+    try:
+        if os.path.islink(p) or not stat.S_ISREG(os.lstat(f"{p}/{TAG}").st_mode): return False
+        with open(f"{p}/{TAG}", errors="replace") as f: text = f.read(400)
+    except OSError: return False
+    q = glob.escape(p)
+    return text.startswith("Signature: 8a477f597d28d172789f06886806bc55") and "created by cargo" in text and bool(glob.glob(q + "/*/.fingerprint") or glob.glob(q + "/*/*/.fingerprint"))
+
+
+def named(p):
+    """True when a program, a service or a scheduled job names the folder, even if it is not using it now."""
+    rx = re.compile(re.escape(p) + r"(?![\w.-])"); texts = [sh("crontab", "-l")[1]]
+    for n in os.listdir("/proc"):
+        if not n.isdigit() or int(n) == os.getpid(): continue
+        for f in ("cmdline", "environ"):
+            with contextlib.suppress(OSError): texts.append(read(f"/proc/{n}/{f}", "rb").decode(errors="replace"))
+    for top in (H + "/.config/systemd/user", H + "/.local/share/systemd/user", "/etc/systemd/user", "/etc/systemd/system"):
+        for r, _, fs in os.walk(top):
+            for f in fs:
+                with contextlib.suppress(OSError): texts.append(read(os.path.join(r, f), "rb").decode(errors="replace"))
+    return any(rx.search(re.sub(r"%h|\$HOME\b|\$\{HOME\}|(?<![\w/.])~(?=/)", lambda _: H, t)) for t in texts)
+
+
+def replaced_reason(p, busy, boxes, seen):
+    """Why a Cargo build folder must stay, or None. Also returns its size. The newest of a group always stays."""
+    if not p.startswith(H + "/") or os.path.realpath(p) != p or not cargo_output(p): return "gone, a link or not Cargo output", 0
+    if any((p + "/").startswith(H + k) for k in KEEP_UNDER): return "installed tool or other type", 0
+    d = os.path.dirname(p)
+    others = [q for q in (f"{d}/{n}" for n in sorted(os.listdir(d))) if q != p and cargo_output(q)]
+    if not others: return "nothing newer beside it", 0
+    root = git(d, "rev-parse", "--show-toplevel").stdout.strip()
+    if any(os.path.exists(x + "/" + KEEP_FILE) for x in (p, d, root or d)): return "marked to keep", 0
+    if root:
+        if git(d, "check-ignore", "-q", p).returncode: return "not ignored by Git", 0
+        r = git(d, "ls-files", "--", p)
+        if r.returncode or r.stdout.strip(): return "holds tracked files", 0
+    if used(p, busy | boxes) or any(p.startswith(b + "/") for b in boxes if b.startswith(H + "/")): return "in use", 0
+    bad, total, new, touched = contents(p)
+    if bad: return bad, total
+    if time.time() - touched < DAY: return "used in the last day", total
+    for q in others:
+        if q not in seen: seen[q] = contents(q)[2]
+    if not any(seen[q] > new for q in others): return "nothing newer beside it", total
+    return ("named by a program or service" if named(p) else None), total
+
+
+@contextlib.contextmanager
+def cargo_locks(p):
+    """Hold Cargo's own locks, so that no build can start in the folder. Gives False when a build has one."""
+    fds = []; ok = True; q = glob.escape(p)
+    try:
+        for f in glob.glob(q + "/*/.cargo*lock") + glob.glob(q + "/*/*/.cargo*lock"):
+            try:
+                fds.append(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)); fcntl.flock(fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError: ok = False; break
+        yield ok
+    finally:
+        for fd in fds: os.close(fd)
+
+
+def find_folders(cargo=None):
+    """Build folders by name. With a list, Cargo output under any name is added to it."""
     skip = set(mounts()); dev = os.lstat(H).st_dev
-    for r, ds, _ in os.walk(H):
+    for r, ds, fs in os.walk(H):
+        if cargo is not None and TAG in fs and cargo_output(r): cargo.append(r)
         keep = []
         for d in ds:
             q = os.path.join(r, d)
             if q in skip or d == ".git" or any((q + "/").startswith(H + k) for k in KEEP_UNDER): continue
             with contextlib.suppress(OSError):
                 if os.lstat(q).st_dev != dev: continue
-                if d in NAMES: yield q
+                if d in NAMES:
+                    if cargo is not None and cargo_output(q): cargo.append(q)
+                    yield q
                 else: keep.append(d)
         ds[:] = keep
 
 
-def step_folders(apply):
+def step_folders(apply, cargo=None):
     r = {"count": 0, "bytes": 0, "kept": 0, "reasons": {}}
     boxes = container_paths()
     if boxes is None: return dict(r, note="a container engine did not answer, skipped", failed=True)
     ok = []; seen = {}; busy = in_use()
-    for p in find_folders():
+    for p in find_folders(cargo):
         try: why, t = folder_reason(p, busy, boxes, seen)
         except (OSError, subprocess.SubprocessError): why, t = "could not be checked", 0
         if why: r["kept"] += 1; r["reasons"][why] = r["reasons"].get(why, 0) + 1
@@ -306,6 +381,33 @@ def step_folders(apply):
                     shutil.rmtree(p)
                 except (OSError, subprocess.SubprocessError): r["kept"] += 1; continue
                 log.write(f"{int(time.time())}\t{t}\t{p}\n"); log.flush()
+            r["count"] += 1; r["bytes"] += t
+            if cargo and p in cargo: cargo.remove(p)
+    return r
+
+
+def step_replaced(apply, cargo):
+    """Only for a drive at 90 percent or more: Cargo output that a newer folder beside it has replaced."""
+    r = {"count": 0, "bytes": 0, "kept": 0, "reasons": {}}
+    boxes = container_paths()
+    if boxes is None: return dict(r, note="a container engine did not answer, skipped", failed=True)
+    seen = {}; busy = in_use()
+    def keep(why): r["kept"] += 1; r["reasons"][why] = r["reasons"].get(why, 0) + 1
+    with open(state_dir() + "/removed.tsv", "a") as log:
+        for p in cargo:
+            try:
+                why, t = replaced_reason(p, busy, boxes, seen)
+                if why: keep(why); continue
+                if apply:
+                    boxes = container_paths()
+                    if boxes is None: return dict(r, note="a container engine stopped answering", failed=True)
+                    why = replaced_reason(p, in_use(), boxes, {})[0]
+                    if why: keep(why); continue
+                    with cargo_locks(p) as free:
+                        if not free: keep("in use"); continue
+                        shutil.rmtree(p)
+                    log.write(f"{int(time.time())}\t{t}\t{p}\n"); log.flush()
+            except (OSError, subprocess.SubprocessError): keep("could not be checked or removed"); continue
             r["count"] += 1; r["bytes"] += t
     return r
 
@@ -408,12 +510,14 @@ def save(st):
     os.replace(p + ".new", p)
 
 
-def storage(apply, short):
-    """short: the disk is filling, so cached files may be younger."""
+def storage(apply, short, full=False):
+    """short: the disk is filling, so cached files may be younger. full: it is at 90 percent or more."""
     age = DAY if short else 2 * DAY
     steps = {"go cache": lambda: step_go(apply, age), "docker build cache": lambda: step_cache(apply, age, short)}
     for e in ENGINES: steps[e + " images"] = lambda e=e: step_images(e, apply, DAY)
-    steps["build folders"] = lambda: step_folders(apply)
+    cargo = [] if full else None
+    steps["build folders"] = lambda: step_folders(apply, cargo)
+    if full: steps["replaced build folders"] = lambda: step_replaced(apply, cargo)
     out = {}
     for name, f in steps.items():
         try: out[name] = f()
@@ -443,7 +547,7 @@ def auto():
     kind = due(st, pct, now, time.localtime().tm_hour)
     st["band"] = band(pct, st.get("band", "normal"))
     if kind:
-        res = storage(True, kind == "pressure")
+        res = storage(True, kind == "pressure", pct >= CRIT)
         after = disk(); line = record(kind, (pct, free), after, res)
         st["daily"] = now; st["failed_steps"] = [k for k, v in res.items() if v.get("failed")]
         if kind == "pressure":
@@ -525,7 +629,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="show use, bands and the last runs")
     run = sub.add_parser("run", help="show what could go; removes only with --apply")
-    run.add_argument("--apply", action="store_true"); run.add_argument("--short", action="store_true", help="use the age limits for a filling drive")
+    run.add_argument("--apply", action="store_true"); run.add_argument("--short", action="store_true", help="use the age limits for a filling drive"); run.add_argument("--full", action="store_true", help="use the rules for a drive at 90 percent or more")
     sub.add_parser("auto", help="used by the timer"); sub.add_parser("install", help="install for this account and start the timer")
     a = ap.parse_args(); os.umask(0o077)
     if os.getuid() == 0: sys.exit("run this as the normal account, not as root")
@@ -543,7 +647,7 @@ def main():
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError: print("another run is active"); return 0 if a.cmd == "auto" else 75
         if a.cmd == "auto": auto(); return 0
-        before = disk(); res = storage(a.apply, a.short); after = disk()
+        before = disk(); res = storage(a.apply, a.short or a.full, a.full); after = disk()
         print("removed" if a.apply else "could be removed (nothing was changed)"); show(res)
         if a.apply: print(f"drive {before[0]}% to {after[0]}%, freed {gb(record('manual', before, after, res)['freed'])}")
         return 1 if any(v.get("failed") for v in res.values()) else 0
