@@ -10,8 +10,8 @@ A timer checks every 10 minutes. Most checks only read two numbers and stop.
 | --- | --- |
 | Drive below 80 percent | One cleanup a day, between 01:00 and 04:00 server time |
 | 80 to 89 percent | Cleanup now, then at most every 6 hours |
-| 90 percent or more | Cleanup now, then at most every hour, and an alert. Replaced Cargo build folders may go too |
-| A cleanup that gains under 200 MB | The wait doubles each time, up to one day |
+| 90 percent or more | Cleanup at the next check, whatever the wait was before, then at most every hour, and an alert. Replaced Cargo build folders may go too |
+| A cleanup that gains under 200 MB | The wait doubles each time, up to one day, or 16 hours at 90 percent or more. Falling below 90 percent ends that longer wait |
 | Memory really short | Idle build daemons are stopped; if none are found for about 30 minutes, an alert names the largest programs |
 
 A state is left only when use is 2 points below its limit. Memory is short when under 10 percent is available, when programs wait for memory 20 percent of the time, or when swap is 85 percent full and under 25 percent of memory is available. Low free memory alone is normal, so caches are never dropped.

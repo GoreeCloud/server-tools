@@ -1,5 +1,5 @@
 """Isolated checks for gc-reclaim. Uses a temporary home and stand-in container engines; never touches real data."""
-import importlib.machinery, importlib.util, json, os, pathlib, shutil, stat, subprocess, sys, tempfile, time, unittest
+import importlib.machinery, importlib.util, json, os, pathlib, shutil, stat, subprocess, sys, tempfile, time, types, unittest
 
 SRC = os.path.realpath(sys.argv.pop(1) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else os.path.join(os.path.dirname(__file__), "..", "tools", "gc_reclaim.py"))
 OLD = time.time() - 30 * 86400
@@ -74,6 +74,14 @@ class Bands(Base):
         self.assertEqual(d({"daily": n, "pressure": n - 7 * H}, 82, n, 14), "pressure"); self.assertIsNone(d({"pressure": n - 5 * H}, 82, n, 14))
         self.assertEqual(d({"pressure": n - 2 * H}, 91, n, 14), "pressure")
         self.assertIsNone(d({"pressure": n - 7 * H, "futile": 1}, 82, n, 14)); self.assertEqual(d({"pressure": n - 25 * H, "futile": 9}, 82, n, 14), "pressure")
+
+    def test_schedule_at_90(self):
+        d = self.m.due; n = 1e9; H = 3600
+        late = {"band": "warning", "pressure": n - 600, "futile": 4}  # a run 10 minutes ago and the longest wait
+        self.assertIsNone(d(late, 89, n, 14)); self.assertEqual([d(late, p, n, 14) for p in (90, 94, 95, 100)], ["pressure"] * 4)
+        for futile, hours in ((0, 1), (1, 2), (2, 4), (3, 8), (4, 16), (9, 16)):
+            s = {"band": "critical", "full_futile": futile}
+            self.assertIsNone(d({**s, "full": n - hours * H + 1}, 91, n, 14), futile); self.assertEqual(d({**s, "full": n - hours * H}, 91, n, 14), "pressure", futile)
 
     def test_memory(self):
         s = lambda a, w, p: self.m.memory_short({"available_pct": a, "swap_pct": w, "stall_pct": p})
@@ -309,6 +317,22 @@ class Auto(Base):
         self.m.disk = lambda p=None: (60, 10**10); self.m.memory_short = lambda m: True
         self.m.save({"daily": time.time(), "short": 2}); self.m.auto()
         self.assertEqual(sent, ["Drive still 91% full after cleanup", "Drive 91% full", "Memory is short"])
+
+    def test_passing_90_ends_the_wait(self):
+        clock = [1e9]; use = [82]; runs = []; H = 3600
+        self.m.time = types.SimpleNamespace(time=lambda: clock[0], localtime=lambda *a: types.SimpleNamespace(tm_hour=14), strftime=time.strftime)
+        self.m.notify = lambda *a: "sent"; self.m.memory = lambda: {"available_pct": 50, "swap_pct": 0, "stall_pct": 0}
+        self.m.disk = lambda p=None: (use[0], 10**10); self.m.storage = lambda a, s, c=False: runs.append((use[0], c)) or {}
+        def check(pct, after=600): clock[0] += after; use[0] = pct; runs.clear(); self.m.auto(); return list(runs)
+        self.m.save({"daily": clock[0], "band": "warning", "pressure": clock[0], "futile": 3})
+        self.assertEqual(check(85), []); self.assertEqual(check(91), [(91, True)])           # at the next check, not hours later
+        self.assertEqual(check(91), []); self.assertEqual(check(91, H), [])                  # nothing was gained, so 2 hours
+        self.assertEqual(check(92, H), [(92, True)]); self.assertEqual(check(92, 2 * H), [])  # and then 4
+        self.assertEqual(check(89), []); self.assertEqual(check(90), [(90, True)])           # passing 90 percent again ends that wait
+        self.assertEqual(check(89), []); self.assertEqual(check(90), [])                     # but going back and forth stays hourly at most
+        self.assertEqual(check(90, H), [(90, True)])
+        self.assertEqual(check(85), []); self.assertEqual(check(85, 5 * H), [])              # below 90 the old waits still apply
+        self.assertEqual(self.m.load()["full_futile"], 0); self.assertGreater(self.m.load()["futile"], 3)
 
     def test_quiet_when_healthy(self):
         self.m.notify = lambda *a: self.fail("alert"); self.m.disk = lambda p=None: (60, 10); self.m.storage = lambda a, s, c=False: self.fail("cleanup")
