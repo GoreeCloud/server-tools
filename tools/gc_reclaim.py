@@ -12,7 +12,7 @@ It never touches volumes, databases, backups, named images, containers, source, 
 """
 import argparse, contextlib, datetime, fcntl, glob, json, os, re, shutil, signal, stat, subprocess, sys, time
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -532,7 +532,9 @@ def record(kind, before, after, res):
 
 
 def due(st, pct, now, hour):
-    """Which storage run is due: 'pressure', 'daily' or None. Runs that gained little are spaced out."""
+    """Which storage run is due: 'pressure', 'daily' or None. Runs that gained little are spaced out.
+    From 90 percent on, only earlier runs at that level count, so an earlier wait cannot delay the first one."""
+    if pct >= CRIT: return "pressure" if now - st.get("full", 0) >= 3600 * 2 ** min(st.get("full_futile", 0), 4) else None
     b = band(pct, st.get("band", "normal"))
     if b != "normal":
         wait = {"warning": 6, "critical": 1, "emergency": 1}[b] * 3600 * 2 ** min(st.get("futile", 0), 4)
@@ -543,15 +545,18 @@ def due(st, pct, now, hour):
 
 def auto():
     st = load(); now = time.time()
-    pct, free = disk()
+    pct, free = disk(); full = pct >= CRIT
+    if not full: st["full_futile"] = 0  # below 90 percent the longer wait ends
     kind = due(st, pct, now, time.localtime().tm_hour)
     st["band"] = band(pct, st.get("band", "normal"))
     if kind:
-        res = storage(True, kind == "pressure", pct >= CRIT)
+        res = storage(True, kind == "pressure", full)
         after = disk(); line = record(kind, (pct, free), after, res)
         st["daily"] = now; st["failed_steps"] = [k for k, v in res.items() if v.get("failed")]
         if kind == "pressure":
-            st["pressure"] = now; st["futile"] = st.get("futile", 0) + 1 if line["freed"] < 200_000_000 else 0
+            little = line["freed"] < 200_000_000
+            st["pressure"] = now; st["futile"] = st.get("futile", 0) + 1 if little else 0
+            if full: st["full"] = now; st["full_futile"] = st.get("full_futile", 0) + 1 if little else 0
         print(f"{kind}: {pct}% to {after[0]}%, freed {gb(line['freed'])}")
         pct = after[0]; free = after[1]
         b = st["band"] = band(pct, st["band"])  # the margin also counts right after a cleanup
