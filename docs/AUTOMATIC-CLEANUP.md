@@ -21,7 +21,7 @@ A state is left only when use is 2 points below its limit. Memory is short when 
 - Go build cache files unused for 2 days, or 1 day while the drive is filling.
 - Unused Docker build cache of the same age.
 - Docker and Podman images with no name, no digest and no container that are older than 1 day. Removal is by exact ID and never forced.
-- Build folders that Git ignores, in Git work folders idle for 7 or more days.
+- Build folders that Git ignores, in Git work folders idle for 7 or more days, or 2 or more days while the drive is at 80 percent or more.
 - Only at 90 percent or more: a Cargo build folder that a newer one in the same folder has replaced, when none of its files was written or read for 1 day. Its name does not matter and it may lie outside Git, because Cargo marks its own output. Inside Git it must be ignored. The newest one always stays, whatever its age.
 
 ## What it never touches
