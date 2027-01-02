@@ -1,0 +1,11 @@
+[Unit]
+Description=Give Android emulators their own memory limit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B %h/.local/bin/gc-emulator protect
+UMask=0077
+Nice=10
+MemoryMax=128M
+TimeoutStartSec=60
+NoNewPrivileges=yes
