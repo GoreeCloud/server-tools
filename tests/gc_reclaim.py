@@ -102,6 +102,22 @@ class Folders(Base):
         self.assertEqual(self.m.step_folders(True)["count"], 0)
         self.assertIn(a + "/target", pathlib.Path(self.h, ".local/state/gc-reclaim/removed.tsv").read_text())
 
+    def test_two_days_only_while_filling(self):
+        def at(name, days, files=("out.o",)):
+            r = self.repo(name, files=files, old=False); t = time.time() - days * 86400
+            for d, _, fs in os.walk(r):
+                for f in fs: os.utime(os.path.join(d, f), (t, t), follow_symlinks=False)
+            return r + "/target"
+        new = at("one-day", 1.9); mid = at("three-days", 3); old = at("eight-days", 8); pack = at("packed", 3, ("app.apk",)); keys = at("keyed", 3, ("a.jks",))
+        self.m.storage(True, False); self.assertFalse(os.path.exists(old)); self.assertTrue(os.path.isdir(mid))
+        self.m.storage(True, True); self.assertFalse(os.path.exists(mid))
+        for p in (new, pack, keys): self.assertTrue(os.path.isdir(p), p)
+        self.assertTrue(os.path.exists(os.path.dirname(mid) + "/main.c"))
+
+    def test_source_change_resets_two_days(self):
+        r = self.repo("edited"); pathlib.Path(r, "main.c").write_text("int y;")
+        self.m.storage(True, True); self.assertTrue(os.path.isdir(r + "/target"))
+
     def test_uncommitted_source_survives(self):
         a = self.repo("work"); pathlib.Path(a, "new.c").write_text("only copy"); self.age(a)
         self.m.step_folders(True); self.assertEqual(pathlib.Path(a, "new.c").read_text(), "only copy")

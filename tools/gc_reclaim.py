@@ -5,14 +5,14 @@ What it may remove, always checked again right before removal:
   * Go build cache entries that have not been used for a while
   * unused Docker build cache past an age limit
   * container images with no name, no digest and no container
-  * build folders that Git ignores, inside Git work folders idle for 7 or more days
+  * build folders that Git ignores, inside Git work folders idle for 7 or more days, or 2 days from 80 percent use on
   * from 90 percent use on: Cargo build folders that a newer one beside them has replaced, unused for 1 day
 What it may stop, only while memory is short: build daemons of this account with no client, no work and no CPU use.
 It never touches volumes, databases, backups, named images, containers, source, keys, finished packages or other drives.
 """
 import argparse, contextlib, datetime, fcntl, glob, json, os, re, shutil, signal, stat, subprocess, sys, time
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 DAY = 86400
 H = os.path.realpath(os.path.expanduser("~"))
 WARN, CRIT, EMERG = 80, 90, 95
@@ -23,6 +23,7 @@ TAG = "CACHEDIR.TAG"
 SECRET = re.compile(r"\.(jks|keystore|p12|pfx|kdbx|luks|pem|key)$|^(gradle|local|key|keystore|signing)\.properties$|^id_(rsa|ed25519)$|^\.env")
 PACKAGE = re.compile(r"\.(apk|aab|deb|rpm|appimage|msi|msix|exe|dmg|flatpak|snap|whl|xpi|crx|ipa|zip|tgz|tar\.\w+)$", re.I)
 IDLE_DAYS = 7
+FILLING_DAYS = 2  # from 80 percent use on
 ENGINES = ("docker", "podman")
 DAEMON = re.compile(r"org\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon|org\.jetbrains\.kotlin\.daemon\.KotlinCompileDaemon")
 
@@ -248,7 +249,7 @@ def newest_source(root, seen):
     return n
 
 
-def folder_reason(p, busy, boxes, seen):
+def folder_reason(p, busy, boxes, seen, days=IDLE_DAYS):
     """Why a build folder must stay, or None. Also returns its size."""
     if not p.startswith(H + "/") or os.path.realpath(p) != p or not os.path.isdir(p): return "gone or a link", 0
     if os.path.basename(p) not in NAMES or any((p + "/").startswith(H + k) for k in KEEP_UNDER): return "installed tool or other type", 0
@@ -261,10 +262,10 @@ def folder_reason(p, busy, boxes, seen):
     if any(os.path.exists(x + "/" + KEEP_FILE) for x in (p, root)): return "marked to keep", 0
     if used(root, busy | boxes) or any(root.startswith(b + "/") for b in boxes if b.startswith(H + "/")): return "work folder in use", 0
     now = time.time()
-    if now - newest_source(root, seen) < IDLE_DAYS * DAY: return "work folder changed lately", 0
+    if now - newest_source(root, seen) < days * DAY: return "work folder changed lately", 0
     bad, total, new, _ = contents(p)
     if bad == "another drive": return bad, 0
-    if now - new < IDLE_DAYS * DAY: return "changed lately", total
+    if now - new < days * DAY: return "changed lately", total
     return bad, total
 
 
@@ -363,13 +364,13 @@ def find_folders(cargo=None):
         ds[:] = keep
 
 
-def step_folders(apply, cargo=None):
+def step_folders(apply, cargo=None, days=IDLE_DAYS):
     r = {"count": 0, "bytes": 0, "kept": 0, "reasons": {}}
     boxes = container_paths()
     if boxes is None: return dict(r, note="a container engine did not answer, skipped", failed=True)
     ok = []; seen = {}; busy = in_use()
     for p in find_folders(cargo):
-        try: why, t = folder_reason(p, busy, boxes, seen)
+        try: why, t = folder_reason(p, busy, boxes, seen, days)
         except (OSError, subprocess.SubprocessError): why, t = "could not be checked", 0
         if why: r["kept"] += 1; r["reasons"][why] = r["reasons"].get(why, 0) + 1
         else: ok.append((t, p))
@@ -377,7 +378,7 @@ def step_folders(apply, cargo=None):
         for t, p in ok:
             if apply:
                 try:
-                    if folder_reason(p, in_use(), boxes, {})[0]: r["kept"] += 1; continue
+                    if folder_reason(p, in_use(), boxes, {}, days)[0]: r["kept"] += 1; continue
                     shutil.rmtree(p)
                 except (OSError, subprocess.SubprocessError): r["kept"] += 1; continue
                 log.write(f"{int(time.time())}\t{t}\t{p}\n"); log.flush()
@@ -516,7 +517,7 @@ def storage(apply, short, full=False):
     steps = {"go cache": lambda: step_go(apply, age), "docker build cache": lambda: step_cache(apply, age, short)}
     for e in ENGINES: steps[e + " images"] = lambda e=e: step_images(e, apply, DAY)
     cargo = [] if full else None
-    steps["build folders"] = lambda: step_folders(apply, cargo)
+    steps["build folders"] = lambda: step_folders(apply, cargo, FILLING_DAYS if short or full else IDLE_DAYS)
     if full: steps["replaced build folders"] = lambda: step_replaced(apply, cargo)
     out = {}
     for name, f in steps.items():
