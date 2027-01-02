@@ -35,7 +35,7 @@ class Emulators(unittest.TestCase):
         self.go("start", "Spaces_QA", "--port", "5590", "--", "-no-window")
         c = self.calls[0]
         self.assertEqual(c[0], "systemd-run")
-        for word in ("--unit=gc-emulator-5590", "MemoryMax=3584M", "MemorySwapMax=512M", "OOMScoreAdjust=900"): self.assertIn(word, c)
+        for word in ("--unit=gc-emulator-5590", "MemoryMax=4608M", "MemorySwapMax=512M", "OOMScoreAdjust=900"): self.assertIn(word, c)
         self.assertEqual(c[-7:], ("-avd", "Spaces_QA", "-port", "5590", "-memory", "2048", "-no-window"))
 
     def test_start_needs_room_for_the_server(self):
@@ -61,12 +61,12 @@ class Emulators(unittest.TestCase):
         self.assertEqual(self.go("protect"), 0)
         self.assertEqual(len(self.calls), 1); c = self.calls[0]; at = c.index("au")
         self.assertEqual(c[at + 1:at + 5], ("3", "10", "11", "12")); self.assertIn("gc-emulator-pid-10.scope", c)
-        self.assertEqual(c[c.index("MemoryMax") + 2], str((3000 + 1536) * 1024 * 1024))
+        self.assertEqual(c[c.index("MemoryMax") + 2], str((3000 + 2560) * 1024 * 1024))
         self.assertEqual([(self.root / "proc" / p / "oom_score_adj").read_text() for p in ("10", "12", "13", "20")], ["900", "900", "200", "200"])
 
     def test_protect_never_sets_a_limit_below_what_is_in_use(self):
         self.process(10, "qemu-system-x86_64", "-avd", "b", rss=5000); self.go("protect")
-        self.assertEqual(self.calls[0][self.calls[0].index("MemoryMax") + 2], str((5000 + 1536) * 1024 * 1024))
+        self.assertEqual(self.calls[0][self.calls[0].index("MemoryMax") + 2], str((5000 + 2560) * 1024 * 1024))
 
     def test_a_similar_group_name_is_no_protection(self):
         self.process(10, "qemu-system-x86_64", "-avd", "b", group="gc-emulator-other.service"); self.process(11, "qemu-system-x86_64", "-avd", "c", group="gc-emulator-pid-11.scope")

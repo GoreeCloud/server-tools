@@ -11,11 +11,12 @@ It never ends an emulator by itself, and never touches one of another account.
 """
 import argparse, fcntl, json, os, re, socket, subprocess, sys
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MB = 1024 * 1024
 PROC = "/proc"
 GUEST = 2048        # Android's own default here
-OVERHEAD = 1536     # what the emulator needs besides the phone's memory
+NEEDS = 1536        # usual need besides the phone's memory: one with 2048 MB was measured at about 3500
+SPARE = 1024        # room above that before the limit, so a healthy emulator never meets it
 RESERVE = 1536      # stays free for the server itself
 SWAP = 512
 PREFIX = "gc-emulator-"
@@ -31,7 +32,7 @@ def read(*parts):
     except OSError: return ""
 
 
-def limit(guest): return guest + OVERHEAD
+def limit(guest): return guest + NEEDS + SPARE
 
 
 def available():
@@ -70,8 +71,8 @@ def family(pid):
 
 def room(guest):
     """Free memory after everything that already runs has taken what it may still take."""
-    promised = sum(max(0, limit(e["memory_mb"]) - e["in_use_mb"]) for e in emulators())
-    return available() - promised - limit(guest) - RESERVE
+    promised = sum(max(0, e["memory_mb"] + NEEDS - e["in_use_mb"]) for e in emulators())
+    return available() - promised - guest - NEEDS - RESERVE
 
 
 def start(a):

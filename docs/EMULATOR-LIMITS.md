@@ -17,7 +17,8 @@ gc-emulator stop 5590                                       # only one that `sta
 
 | Setting | Value |
 | --- | --- |
-| Limit for one emulator | The phone's memory plus 1,536 MB, and 512 MB of swap |
+| Limit for one emulator | The phone's memory plus 2,560 MB, and 512 MB of swap |
+| Counted for a new emulator | The phone's memory plus 1,536 MB. One with 2,048 MB was measured at about 3,500 MB |
 | Kept free for the server | 1,536 MB, after counting what running emulators may still take |
 | Who ends first when memory is short | The emulator, before anything else |
 
